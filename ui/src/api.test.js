@@ -147,7 +147,9 @@ describe('indexTreeStream', () => {
 
   beforeEach(() => {
     mockEs = { onmessage: null, onerror: null, close: vi.fn() }
-    vi.stubGlobal('EventSource', vi.fn(() => mockEs))
+    vi.stubGlobal('EventSource', vi.fn(function () {
+      return mockEs
+    }))
   })
 
   afterEach(() => {
@@ -190,7 +192,9 @@ describe('discoverLinksStream', () => {
 
   beforeEach(() => {
     mockEs = { onmessage: null, onerror: null, close: vi.fn() }
-    vi.stubGlobal('EventSource', vi.fn(() => mockEs))
+    vi.stubGlobal('EventSource', vi.fn(function () {
+      return mockEs
+    }))
   })
 
   afterEach(() => {

@@ -22,7 +22,7 @@ You need:
 - **Git** to download the project.
 - **uv** to install and run the Python dependencies. See the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
 - **Python 3.13 or newer**. uv can download a compatible Python version if one is not available.
-- **Node.js 22 or newer**, with **npm**, to build the browser interface. Get them from the [Node.js download page](https://nodejs.org/en/download).
+- **Node.js 22.12+ on the 22.x line, 24.x, or 26+**, with **npm**, to build and test the browser interface. Get them from the [Node.js download page](https://nodejs.org/en/download).
 
 You need an internet connection for installation and the initial search-model download, as well as to fetch web pages. The first indexing operation may take longer while the model downloads.
 
