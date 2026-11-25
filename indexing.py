@@ -8,19 +8,24 @@ import openapi
 from parsing import chunk, parse
 
 
-async def index_page(collection: chromadb.Collection, url: str) -> str:
-    response = await crawling.fetch(url)
+async def index_page(collection: chromadb.Collection, url: str, *, render: bool = False) -> str:
+    async with crawling.fetcher(render) as get_page:
+        response, specs = await get_page(url)
     if response is None:
         return f"Failed to fetch {url}"
-    indexed, is_openapi, swagger_specs = await index_response(collection, url, response)
-    if not indexed:
+    if crawling.is_html(response) and crawling.is_javascript_shell(response.text):
+        return f"No content extracted from {url}: JavaScript-only page. Try render=true."
+    api_counts: dict[str, int] = {}
+    indexed, is_openapi = await index_response(collection, url, response, api_counts, render=render)
+    index_discovered_specs(collection, specs, api_counts)
+    if not indexed and not api_counts:
         return f"No content extracted from {url}"
     kind = "operations" if is_openapi else "chunks"
     count = len(collection.get(where={"source_url": url})["ids"])
     msg = f"Indexed {count} {kind} from {url}"
-    for spec_url in swagger_specs:
-        op_count = len(collection.get(where={"source_url": spec_url})["ids"])
-        msg += f"\n  + {op_count} operations from {spec_url}"
+    for spec_url, op_count in api_counts.items():
+        if spec_url != url:
+            msg += f"\n  + {op_count} operations from {spec_url}"
     return msg
 
 
@@ -30,63 +35,79 @@ async def index_tree(
     max_depth: int = 2,
     force: bool = False,
     log=None,
+    *,
+    render: bool = False,
 ) -> str:
+    async with crawling.fetcher(render) as get_page:
+        return await _index_tree(collection, url, max_depth, force, log, render, get_page)
+
+
+async def _index_tree(collection, url, max_depth, force, log, render, get_page) -> str:
     visited: set[str] = set()
-    # Pages discovered via plain-text/markdown links are treated as leaves:
-    # they are indexed but their HTML links are not followed. This prevents
-    # the combinatorial explosion when starting from llms.txt-style files
-    # that list hundreds of doc pages, each with many navigation links.
+    # Plain-text link lists are treated as leaves to avoid crawling their navigation.
     markdown_discovered: set[str] = set()
     queue: deque[tuple[str, int]] = deque([(url, 0)])
-    indexed, skipped, failed = 0, 0, 0
+    api_counts: dict[str, int] = {}
+    indexed, skipped, failed, shells = 0, 0, 0, 0
 
     while queue:
         current_url, depth = queue.popleft()
         if current_url in visited:
             continue
         visited.add(current_url)
-        is_leaf = current_url in markdown_discovered
-
-        if not force and is_indexed(collection, current_url):
+        follow_links = current_url not in markdown_discovered and depth < max_depth
+        already_indexed = not force and is_indexed(collection, current_url, render=render)
+        if already_indexed:
             skipped += 1
             if log:
                 await log(f"[skipped] {current_url}")
-            if not is_leaf and depth < max_depth:
-                response = await crawling.fetch(current_url)
-                if response:
-                    if crawling.is_html(response):
-                        crawling.enqueue_links(response.text, current_url, depth, visited, queue)
-                    elif crawling.is_plain_text(response):
-                        crawling.enqueue_markdown_links(response.text, depth, visited, queue, markdown_discovered)
-            continue
+            if not follow_links:
+                continue
 
-        response = await crawling.fetch(current_url)
+        response, specs = await get_page(current_url)
         if response is None:
-            failed += 1
-            if log:
-                await log(f"[failed] {current_url}")
+            if not already_indexed:
+                failed += 1
+                if log:
+                    await log(f"[failed] {current_url}")
             continue
 
+        if crawling.is_html(response) and crawling.is_javascript_shell(response.text):
+            shells += 1
+            if log:
+                await log(f"[JavaScript-only] {current_url}")
+            continue
+
+        is_api = False
         try:
-            ok, is_openapi, _ = await index_response(collection, current_url, response)
+            index_discovered_specs(collection, specs, api_counts)
+            if not already_indexed:
+                ok, is_api = await index_response(collection, current_url, response, api_counts, render=render)
+                if ok and (not is_api or not render):
+                    indexed += 1
+                if ok and log:
+                    await log(f"[indexed] {current_url}")
         except Exception:
             failed += 1
             if log:
                 await log(f"[failed] {current_url}")
             continue
 
-        if ok:
-            indexed += 1
-            if log:
-                await log(f"[indexed] {current_url}")
-
-        if not is_leaf and depth < max_depth and not is_openapi:
+        if follow_links and not is_api:
             if crawling.is_html(response):
-                crawling.enqueue_links(response.text, current_url, depth, visited, queue)
+                crawling.enqueue_links(response.text, current_url, depth, visited, queue, render=render)
             elif crawling.is_plain_text(response):
                 crawling.enqueue_markdown_links(response.text, depth, visited, queue, markdown_discovered)
 
-    return f"Indexed {indexed} pages ({skipped} skipped, {failed} failed) starting from {url}"
+    summary = f"Indexed {indexed} pages ({skipped} skipped, {failed} failed) starting from {url}"
+    if api_counts or render:
+        count = sum(api_counts.values())
+        summary += f"\nIndexed {count} API operations from {len(api_counts)} specifications"
+    if shells:
+        summary += f"\nFound {shells} JavaScript-only page(s)."
+        if not render:
+            summary += " Try render=true."
+    return summary
 
 
 def list_indexed_pages(collection: chromadb.Collection) -> list[dict]:
@@ -128,8 +149,11 @@ def clear_index(collection: chromadb.Collection) -> str:
     return f"Deleted {count} documents from index."
 
 
-def is_indexed(collection: chromadb.Collection, url: str) -> bool:
-    return bool(collection.get(where={"source_url": url})["ids"])
+def is_indexed(collection: chromadb.Collection, url: str, *, render: bool = False) -> bool:
+    where = {"source_url": url}
+    if render:
+        where = {"$and": [where, {"rendered": True}]}
+    return bool(collection.get(where=where)["ids"])
 
 
 def upsert(
@@ -150,27 +174,46 @@ def upsert(
     return True
 
 
-async def index_response(
-    collection: chromadb.Collection, url: str, response: httpx.Response
-) -> tuple[bool, bool, list[str]]:
-    if openapi.is_openapi(response):
+def index_spec(collection, url, response, api_counts) -> bool:
+    if url in api_counts:
+        return True
+    if not openapi.is_openapi(response):
+        return False
+    try:
         docs, ids, metas = openapi.openapi_documents(response.json(), url)
-        return upsert(collection, docs, ids, metas, url), True, []
+    except (AttributeError, TypeError):
+        return False
+    if not upsert(collection, docs, ids, metas, url):
+        return False
+    api_counts[url] = len(docs)
+    return True
+
+
+def index_discovered_specs(collection, specs, api_counts):
+    for spec_url, response in specs:
+        index_spec(collection, spec_url, response, api_counts)
+
+
+async def index_response(collection, url, response, api_counts, *, render: bool = False) -> tuple[bool, bool]:
+    if openapi.is_openapi(response):
+        return index_spec(collection, url, response, api_counts), True
+
     if crawling.is_plain_text(response):
         chunks = chunk(response.text)
-        ids = [f"{url}::{i}" for i in range(len(chunks))]
-        metas = [{"source_url": url} for _ in chunks]
-        return upsert(collection, chunks, ids, metas, url), False, []
-    html = response.text
-    swagger_spec_urls = []
-    for swagger_ui_url in openapi.extract_swagger_ui_links(html, url):
-        for spec_url in await openapi.resolve_swagger_spec_urls(swagger_ui_url):
-            spec_response = await crawling.fetch(spec_url)
-            if spec_response and openapi.is_openapi(spec_response):
-                docs, ids, metas = openapi.openapi_documents(spec_response.json(), spec_url)
-                if upsert(collection, docs, ids, metas, spec_url):
-                    swagger_spec_urls.append(spec_url)
-    chunks = chunk(parse(html))
+    elif crawling.is_html(response):
+        html = response.text
+        spec_urls = openapi.extract_openapi_links(html, url) if render else []
+        for swagger_ui_url in openapi.extract_swagger_ui_links(html, url):
+            spec_urls.extend(await openapi.resolve_swagger_spec_urls(swagger_ui_url))
+        for spec_url in dict.fromkeys(spec_urls):
+            if spec_url not in api_counts:
+                spec_response = await crawling.fetch(spec_url)
+                if spec_response is not None:
+                    index_spec(collection, spec_url, spec_response, api_counts)
+        chunks = chunk(parse(html))
+    else:
+        return False, False
+
     ids = [f"{url}::{i}" for i in range(len(chunks))]
-    metas = [{"source_url": url} for _ in chunks]
-    return upsert(collection, chunks, ids, metas, url), False, swagger_spec_urls
+    metas = [{"source_url": url, "rendered": render} for _ in chunks]
+    return upsert(collection, chunks, ids, metas, url), False

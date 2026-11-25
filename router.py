@@ -88,17 +88,19 @@ def current_namespace_route() -> str:
 
 class IndexPageBody(BaseModel):
     url: str
+    render: bool = False
 
 
 class IndexTreeBody(BaseModel):
     url: str
     max_depth: int = 2
     force: bool = False
+    render: bool = False
 
 
 @app.post("/index/page")
 async def index_page_route(body: IndexPageBody) -> str:
-    result = await application.index_page(body.url)
+    result = await application.index_page(body.url, render=body.render)
     _raise_if_error(result)
     return result
 
@@ -106,13 +108,13 @@ async def index_page_route(body: IndexPageBody) -> str:
 @app.post("/index/tree")
 async def index_tree_route(body: IndexTreeBody) -> str:
     # log=None: REST clients cannot receive streaming progress updates
-    result = await application.index_tree(body.url, body.max_depth, body.force)
+    result = await application.index_tree(body.url, body.max_depth, body.force, render=body.render)
     _raise_if_error(result)
     return result
 
 
 @app.get("/index/tree/stream")
-async def index_tree_stream_route(url: str, max_depth: int = 2, force: bool = False):
+async def index_tree_stream_route(url: str, max_depth: int = 2, force: bool = False, render: bool = False):
     if namespaces.current_collection is None:
         raise HTTPException(status_code=400, detail="No namespace selected. Call use_namespace first.")
     queue: asyncio.Queue = asyncio.Queue()
@@ -122,7 +124,7 @@ async def index_tree_stream_route(url: str, max_depth: int = 2, force: bool = Fa
 
     async def generate():
         task = asyncio.create_task(
-            indexing.index_tree(namespaces.current_collection, url, max_depth, force, log)
+            indexing.index_tree(namespaces.current_collection, url, max_depth, force, log, render=render)
         )
         try:
             while not task.done():
@@ -270,12 +272,12 @@ async def ask_route(query: str, n_results: int = 5) -> dict:
 
 
 @app.get("/links")
-async def discover_links_route(url: str, max_depth: int = 2) -> list[str]:
-    return await application.discover_links(url, max_depth)
+async def discover_links_route(url: str, max_depth: int = 2, render: bool = False) -> list[str]:
+    return await application.discover_links(url, max_depth, render=render)
 
 
 @app.get("/links/stream")
-async def discover_links_stream_route(url: str, max_depth: int = 2):
+async def discover_links_stream_route(url: str, max_depth: int = 2, render: bool = False):
     queue: asyncio.Queue = asyncio.Queue()
     found: list[str] = []
 
@@ -284,7 +286,7 @@ async def discover_links_stream_route(url: str, max_depth: int = 2):
         await queue.put(u)
 
     async def generate():
-        task = asyncio.create_task(application.discover_links(url, max_depth, log))
+        task = asyncio.create_task(application.discover_links(url, max_depth, log, render=render))
         try:
             while not task.done():
                 try:

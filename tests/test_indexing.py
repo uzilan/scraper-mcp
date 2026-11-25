@@ -239,3 +239,44 @@ async def test_discover_links_llms_txt_does_not_follow_html_links():
     assert "http://example.com/page-b" in result
     assert "http://example.com/nav-1" not in result
     assert "http://example.com/nav-2" not in result
+
+
+async def test_rendered_tree_indexes_dynamic_child_and_openapi(ns, monkeypatch):
+    from contextlib import asynccontextmanager
+
+    seed = "https://example.com/"
+    child = "https://example.com/services"
+    spec_url = "https://example.com/dynamic-schema"
+    pages = {
+        seed: (make_html_response('<main><a href="/services">Services</a></main>'), []),
+        child: (make_html_response(SIMPLE_HTML), [(spec_url, make_json_response(OPENAPI_SPEC))]),
+    }
+
+    class Renderer:
+        async def fetch(self, url):
+            return pages[url]
+
+    @asynccontextmanager
+    async def browser():
+        yield Renderer()
+
+    monkeypatch.setattr(crawling, "browser", browser, raising=False)
+
+    result = await indexing.index_tree(ns, seed, max_depth=1, render=True)
+
+    assert "Indexed 2 pages" in result
+    assert "1 API operation" in result
+    assert ns.get(where={"source_url": child})["documents"]
+    assert ns.get(where={"source_url": spec_url})["documents"][0].startswith("# GET /items")
+
+
+async def test_javascript_shell_is_reported_in_http_mode(ns):
+    url = "https://example.com/"
+    shell = make_html_response(
+        "<html><body><noscript>Enable JavaScript to continue.</noscript><div id='app'></div></body></html>"
+    )
+    with patch("crawling.fetch", new=AsyncMock(return_value=shell)):
+        result = await indexing.index_tree(ns, url, max_depth=0)
+
+    assert "1 JavaScript-only page" in result
+    assert not ns.get(where={"source_url": url})["documents"]

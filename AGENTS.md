@@ -64,7 +64,7 @@ The system has two parallel interfaces over a shared in-process state:
 
 **`indexing.py`** — Page/tree indexing, ChromaDB writes, indexed-page listing, and index clearing.
 
-**`crawling.py`** — HTTP fetching and HTML/Markdown link discovery.
+**`crawling.py`** — HTTP fetching, optional Chromium rendering through Playwright, and HTML/Markdown link discovery.
 
 **`parsing.py`**, **`openapi.py`**, **`documents.py`** — HTML parsing/token chunking, OpenAPI/Swagger extraction, and uploaded-file extraction/indexing respectively.
 
@@ -84,7 +84,7 @@ A **namespace** is a ChromaDB collection. Namespace operations must precede inde
 
 HTML pages: fetch → strip nav/footer/scripts → markdownify → chunk by token count (500 tokens, cl100k_base tokenizer) → upsert into ChromaDB.
 
-OpenAPI/Swagger: detected by JSON content-type + `paths` key. Each HTTP operation becomes one document. Swagger UI pages are also detected and their spec URLs resolved automatically.
+OpenAPI/Swagger: detected by JSON content-type + `paths` key. Each HTTP operation becomes one document. Swagger UI pages are also detected and their spec URLs resolved automatically. Rendered indexing additionally checks OpenAPI links, JSON responses loaded by the page, and OpenAPI download controls.
 
 Streaming endpoints (`/index/tree/stream`, `/links/stream`) use SSE via an `asyncio.Queue` bridging the crawl coroutine to the HTTP response generator.
 

@@ -226,6 +226,29 @@ Reconnect or restart your assistant as needed, and check that the `scraper` tool
 
 The key tools are `create_namespace`, `use_namespace`, `index_page`, `index_tree`, and `search_docs`. Select a namespace before indexing or searching. Scraper MCP retrieves source material; your assistant supplies any explanation or generated answer.
 
+### Crawl JavaScript-rendered documentation
+
+Install Chromium after syncing the project dependencies:
+
+```bash
+uv run playwright install chromium
+```
+
+Call `index_tree` with `render: true` to discover links and extract content from the
+rendered page. The option is also available on `index_page`, `discover_links`, and
+their HTTP endpoints. Use `force: true` to refresh previously rendered pages.
+
+```json
+{"url": "https://docs.example.com/", "max_depth": 3, "render": true}
+```
+
+For a client-side portal with deep links that return HTTP 404, start from the
+portal landing page. Rendering can follow links exposed by the app. The indexer
+also imports OpenAPI JSON from spec links, Swagger UI configuration, JSON
+responses loaded by rendered pages, and OpenAPI download controls. It reports the number of API operations
+found. Specs embedded in compiled JavaScript can be extracted separately and
+uploaded as OpenAPI files.
+
 ## Your data and everyday use
 
 - Libraries and indexed content are saved in `data/chroma/`; uploaded files are saved in `data/uploads/`. They survive server restarts. Back up the `data/` directory with the server stopped if you want to keep a copy.
@@ -246,7 +269,7 @@ The key tools are `create_namespace`, `use_namespace`, `index_page`, `index_tree
 | Port 8000 is already in use | Stop the other server, or run `uv run uvicorn router:app --host 127.0.0.1 --port 8001` for browser-only use and open `http://localhost:8001/ui/`. |
 | “No namespace selected” or “Namespace is empty” | Create or select a namespace, then upload a file or index a page before searching. |
 | The first upload or indexing operation is slow | Allow time for the search model to download; check your internet connection if the download fails. |
-| A page cannot be indexed or has no useful text | Try a directly accessible page or upload a document instead. Pages requiring login or JavaScript rendering may not work; the scraper does not run an interactive browser. |
+| A page cannot be indexed or has no useful text | Use `render: true` for JavaScript-rendered public docs. For pages that require login, try uploading a document exported from the site. |
 | Search does not find what you expected | Check the selected namespace and whether the content finished indexing. Try a more specific query or add the relevant page or file. |
 | Ask cannot start Codex | Check `codex --version`, ensure the CLI is on the server's `PATH`, and run `codex login status` as the server's user. For custom providers, check the endpoint in your Codex config and ensure the provider's authentication environment variable is available to the backend. |
 | Ask times out | Try a narrower question or check the agent's connectivity; unfinished Codex processes are terminated on timeout. |

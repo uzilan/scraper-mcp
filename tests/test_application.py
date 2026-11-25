@@ -119,9 +119,10 @@ async def test_mcp_tool_registration_preserves_public_contract():
         "delete_document", "search_docs", "ask",
     }
     assert all(tool.description for tool in tools.values())
-    assert set(tools["index_tree"].inputSchema["properties"]) == {"url", "max_depth", "force"}
+    assert set(tools["index_tree"].inputSchema["properties"]) == {"url", "max_depth", "force", "render"}
     assert tools["index_tree"].inputSchema["properties"]["max_depth"]["default"] == 2
     assert tools["index_tree"].inputSchema["properties"]["force"]["default"] is False
+    assert tools["index_tree"].inputSchema["properties"]["render"]["default"] is False
 
 
 def test_http_layer_import_does_not_load_mcp_entry_point():

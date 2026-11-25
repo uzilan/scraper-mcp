@@ -12,16 +12,16 @@ from namespaces import (
 )
 
 
-async def index_page(url: str) -> str:
+async def index_page(url: str, *, render: bool = False) -> str:
     if namespaces.current_collection is None:
         return "No namespace selected. Call use_namespace(name) first."
-    return await indexing.index_page(namespaces.current_collection, url)
+    return await indexing.index_page(namespaces.current_collection, url, render=render)
 
 
-async def index_tree(url: str, max_depth: int = 2, force: bool = False, log=None) -> str:
+async def index_tree(url: str, max_depth: int = 2, force: bool = False, log=None, *, render: bool = False) -> str:
     if namespaces.current_collection is None:
         return "No namespace selected. Call use_namespace(name) first."
-    return await indexing.index_tree(namespaces.current_collection, url, max_depth, force, log)
+    return await indexing.index_tree(namespaces.current_collection, url, max_depth, force, log, render=render)
 
 
 def search_docs(query: str, n_results: int = 5) -> dict:

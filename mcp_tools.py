@@ -48,21 +48,21 @@ def current_namespace() -> str:
 
 
 @mcp.tool()
-async def index_page(url: str) -> str:
-    """Fetch a documentation page and add it to the current namespace index."""
-    return await application.index_page(url)
+async def index_page(url: str, render: bool = False) -> str:
+    """Index a documentation page. Set render=true to execute JavaScript in Chromium."""
+    return await application.index_page(url, render=render)
 
 
 @mcp.tool()
-async def index_tree(url: str, ctx: Context, max_depth: int = 2, force: bool = False) -> str:
-    """Fetch a documentation site and recursively index all pages on the same domain."""
-    return await application.index_tree(url, max_depth, force, ctx.info)
+async def index_tree(url: str, ctx: Context, max_depth: int = 2, force: bool = False, render: bool = False) -> str:
+    """Index the same-domain documentation tree. Set render=true to execute JavaScript and discover OpenAPI specs."""
+    return await application.index_tree(url, max_depth, force, ctx.info, render=render)
 
 
 @mcp.tool()
-async def discover_links(url: str, max_depth: int = 2) -> list[str]:
-    """Discover all pages reachable from a URL within max_depth hops on the same domain."""
-    return await application.discover_links(url, max_depth)
+async def discover_links(url: str, max_depth: int = 2, render: bool = False) -> list[str]:
+    """Discover same-domain links up to max_depth. Set render=true for JavaScript-generated links."""
+    return await application.discover_links(url, max_depth, render=render)
 
 
 @mcp.tool()

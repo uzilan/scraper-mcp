@@ -14,7 +14,9 @@ def is_openapi(response: httpx.Response) -> bool:
         return False
     try:
         spec = response.json()
-        return "paths" in spec and ("openapi" in spec or "swagger" in spec)
+        return isinstance(spec, dict) and isinstance(spec.get("paths"), dict) and (
+            "openapi" in spec or "swagger" in spec
+        )
     except Exception:
         return False
 
@@ -54,6 +56,13 @@ def extract_swagger_ui_links(html: str, base_url: str) -> list[str]:
         if re.search(r"/swagger/index\.html$", url):
             links.append(url)
     return list(dict.fromkeys(links))
+
+
+def extract_openapi_links(html: str, base_url: str) -> list[str]:
+    return [
+        url for url in crawling.extract_links(html, base_url)
+        if re.search(r"/(?:openapi|swagger)[^/]*\.json$|/v[23]/api-docs/?$", urlparse(url).path, re.I)
+    ]
 
 
 def openapi_documents(spec: dict, url: str) -> tuple[list[str], list[str], list[dict]]:
