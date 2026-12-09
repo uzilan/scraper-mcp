@@ -681,7 +681,7 @@ Single-letter pane keys only apply when that pane has focus and no text box is f
 - `↑`/`↓`/`j`/`k` move; `enter` → `use_namespace`, then refresh Documents/Pages panes, header, counts.
 - `n` → `TextInputDialog` "New namespace" with a validator implementing §3.2; invalid input shows the exact core error text and blocks OK. On success the namespace becomes active.
 - `d` → confirm dialog `Delete namespace "<name>"? This removes all indexed data and uploaded files.` Buttons `No` (default focus) / `Yes`. `escape` = No.
-- Empty state: `No namespaces yet — press n to create one.`
+- Empty state: `No namespaces yet` (the pane footer already shows `n new`).
 - With no active namespace, Documents/Pages panes show `Select a namespace`; tools that need one show that hint instead of submitting.
 
 ### 8.4 Documents pane

@@ -147,7 +147,7 @@ class MainScreen(
         header.provider = { w -> headerLines(w) }
         status.provider = { w -> listOf(statusLine(w)) }
 
-        nsPane.emptyText = "No namespaces yet — press n to create one."
+        nsPane.emptyText = "No namespaces yet"
         nsPane.footer = listOf(Seg(" n new  d delete", fg = palette.dim))
         docPane.footer = listOf(Seg(" u upload  d delete  r/R reindex", fg = palette.dim))
         pagesTree.footer = listOf(Seg(" f filter  C clear  v view", fg = palette.dim))
@@ -365,7 +365,7 @@ class MainScreen(
         withContext(guiDispatcher) {
             documents = docs
             docPane.items = docs
-            docPane.emptyText = if (session.namespace == null) Messages.SELECT_NAMESPACE else "No documents — press u to upload."
+            docPane.emptyText = if (session.namespace == null) Messages.SELECT_NAMESPACE else "No documents yet"
             status.invalidate()
         }
     }
