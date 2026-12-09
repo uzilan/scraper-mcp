@@ -114,7 +114,7 @@ class MainScreen(
     private val message = LinesView(pal, fixedRows = 1)
     val history = HistoryList(pal)
     private val status = LinesView(pal, fixedRows = 1)
-    private val sidebar = Panel(LinearLayout(Direction.VERTICAL))
+    private val sidebar = Panel(LinearLayout(Direction.VERTICAL).setSpacing(SIDEBAR_GAP))
     private val sidebarOuter = Panel(LinearLayout(Direction.HORIZONTAL))
     private val sidebarSeparator = Separator(Direction.VERTICAL)
 
@@ -467,7 +467,7 @@ class MainScreen(
     /** Sets [pane]'s body rows so its bottom edge lands just above [row], keeping room for the Pages tree. */
     private fun resizePane(pane: ListPane<*>, row: Int) {
         val top = pane.globalPosition?.row ?: return
-        val wanted = row - top - 1 - pane.footerHeight
+        val wanted = row - top - 1 - pane.footerHeight - SIDEBAR_GAP
         val current = pane.pinnedRows ?: (pane.size.rows - 1 - pane.footerHeight)
         val pagesRoom = pagesTree.size.rows - MIN_PAGES_ROWS
         val max = current + maxOf(0, pagesRoom)
@@ -812,6 +812,8 @@ class MainScreen(
 
     companion object {
         private const val MIN_PAGES_ROWS = 4
+        /** Blank rows between the sidebar panes. */
+        private const val SIDEBAR_GAP = 1
         val HELP = """
             Global
               tab / shift+tab   cycle focus      alt+1..4 / 1..4   select tool

@@ -228,6 +228,10 @@ class TuiTest {
             drag(TerminalPosition(46, 10), TerminalPosition(5, 10))
             assertEquals(24, h.gui { nsPane.size.columns }) // clamped to minimum
 
+            // one blank row between panes
+            assertEquals(h.gui { nsPane.globalPosition.row + nsPane.size.rows + 1 }, h.gui { docPane.globalPosition.row })
+            assertEquals(h.gui { docPane.globalPosition.row + docPane.size.rows + 1 }, h.gui { pagesTree.globalPosition.row })
+
             // namespaces height: drag the Documents title row down
             val docTitle = h.gui { docPane.globalPosition.row }
             val nsBefore = h.gui { nsPane.size.rows }
