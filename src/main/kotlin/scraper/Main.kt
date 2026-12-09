@@ -102,4 +102,8 @@ class Mcp : CliktCommand(name = "mcp") {
     }
 }
 
-fun main(args: Array<String>) = Root().subcommands(Tui(), Mcp()).main(args)
+fun main(args: Array<String>) {
+    // kotlin-logging prints a banner to stdout on first use; in the TUI that line scrolls the screen.
+    io.github.oshai.kotlinlogging.KotlinLoggingConfiguration.logStartupMessage = false
+    Root().subcommands(Tui(), Mcp()).main(args)
+}

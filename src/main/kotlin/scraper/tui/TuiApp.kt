@@ -63,10 +63,15 @@ class TuiApp(
             }
         } ?: saved.lastNamespace?.let { if (session.store.exists(it)) session.namespaces.use(it) }
 
-        // Anything still printed to stderr would draw over the screen: send it to a log file instead.
+        // Anything printed to stdout/stderr would draw over the screen (and a newline on the last row
+        // scrolls it, leaving duplicated rows). Send stray output to a log file instead. The terminal
+        // keeps the real stdout it captured when it was created.
         val originalErr = System.err
-        val errLog = if (terminalFactory == null) redirectStderr() else null
+        val originalOut = System.out
+        val strayLog = if (terminalFactory == null) openStrayOutputLog() else null
+        strayLog?.let { System.setErr(it) }
         val terminal = createTerminal()
+        strayLog?.let { System.setOut(it) }
         val lScreen = TerminalScreen(terminal)
         lanternaScreen = lScreen
         val restore = Thread { runCatching { lScreen.stopScreen() } }
@@ -102,20 +107,18 @@ class TuiApp(
             runCatching { lScreen.stopScreen() }
             if (terminalFactory == null) runCatching { Runtime.getRuntime().removeShutdownHook(restore) }
             session.close()
-            if (errLog != null) { System.setErr(originalErr); errLog.close() }
+            if (strayLog != null) { System.setOut(originalOut); System.setErr(originalErr); strayLog.close() }
             started.countDown()
         }
     }
 
-    private fun redirectStderr(): java.io.PrintStream? = try {
+    private fun openStrayOutputLog(): java.io.PrintStream? = try {
         java.nio.file.Files.createDirectories(session.dirs.logs)
-        val out = java.io.PrintStream(
-            java.io.FileOutputStream(session.dirs.logs.resolve("tui-stderr.log").toFile(), true), true, Charsets.UTF_8,
+        java.io.PrintStream(
+            java.io.FileOutputStream(session.dirs.logs.resolve("tui-output.log").toFile(), true), true, Charsets.UTF_8,
         )
-        System.setErr(out)
-        out
     } catch (e: Exception) {
-        log.warn(e) { "could not redirect stderr" }
+        log.warn(e) { "could not open stray output log" }
         null
     }
 
