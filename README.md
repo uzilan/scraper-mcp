@@ -58,6 +58,10 @@ at the bottom. Press `?` or `F1` for the full key list. The most useful keys:
 | `escape` | Cancel the running operation |
 | `ctrl+q` | Quit |
 
+To resize panels with the mouse, drag the vertical line beside the sidebar to change its width,
+or drag the **Documents** / **Indexed Pages** title rows to change the height of the pane above.
+`[` / `]` also change the sidebar width. Sizes are remembered in `tui_state.json`.
+
 The terminal must be at least 80×24. Set `NO_COLOR` for a monochrome theme, or press `ctrl+t` to
 switch between the dark and light themes.
 

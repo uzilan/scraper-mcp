@@ -40,7 +40,7 @@ class TuiApp(
 
     private fun createTerminal(): Terminal = terminalFactory?.invoke() ?: DefaultTerminalFactory()
         .setForceTextTerminal(true)
-        .setMouseCaptureMode(MouseCaptureMode.CLICK_RELEASE)
+        .setMouseCaptureMode(MouseCaptureMode.CLICK_RELEASE_DRAG)
         .setUnixTerminalCtrlCBehaviour(UnixLikeTerminal.CtrlCBehaviour.TRAP)
         .createTerminal()
 

@@ -14,6 +14,8 @@ import com.googlecode.lanterna.gui2.TextBox
 import com.googlecode.lanterna.gui2.Window
 import com.googlecode.lanterna.gui2.WindowListenerAdapter
 import com.googlecode.lanterna.input.KeyStroke
+import com.googlecode.lanterna.input.MouseAction
+import com.googlecode.lanterna.input.MouseActionType
 import com.googlecode.lanterna.input.KeyType
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineScope
@@ -114,6 +116,11 @@ class MainScreen(
     private val status = LinesView(pal, fixedRows = 1)
     private val sidebar = Panel(LinearLayout(Direction.VERTICAL))
     private val sidebarOuter = Panel(LinearLayout(Direction.HORIZONTAL))
+    private val sidebarSeparator = Separator(Direction.VERTICAL)
+
+    /** What a mouse drag in progress is resizing. */
+    private enum class Drag { SIDEBAR, NAMESPACES, DOCUMENTS }
+    private var drag: Drag? = null
     private val root = Panel(BorderLayout())
     private val tooSmall = Panel(BorderLayout()).apply {
         addComponent(Label("Terminal too small (need 80×24)").setLayoutData(BorderLayout.Location.CENTER))
@@ -151,8 +158,10 @@ class MainScreen(
         sidebar.addComponent(pagesTree)
         sidebar.layoutData = LinearLayout.createLayoutData(LinearLayout.Alignment.Fill)
         sidebarOuter.addComponent(sidebar)
-        sidebarOuter.addComponent(Separator(Direction.VERTICAL).setLayoutData(LinearLayout.createLayoutData(LinearLayout.Alignment.Fill)))
+        sidebarOuter.addComponent(sidebarSeparator.setLayoutData(LinearLayout.createLayoutData(LinearLayout.Alignment.Fill)))
         setSidebarWidth(sidebarWidth)
+        nsPane.pinnedRows = state.state.namespacesRows
+        docPane.pinnedRows = state.state.documentsRows
 
         val main = Panel(LinearLayout(Direction.VERTICAL))
         main.addComponent(tabBar.setLayoutData(LinearLayout.createLayoutData(LinearLayout.Alignment.Fill)))
@@ -407,6 +416,7 @@ class MainScreen(
 
         window.addWindowListener(object : WindowListenerAdapter() {
             override fun onInput(basePane: Window, k: KeyStroke, deliverEvent: AtomicBoolean) {
+                if (k is MouseAction && handleDrag(k)) { deliverEvent.set(false); return }
                 if (handleGlobal(k)) deliverEvent.set(false)
             }
 
@@ -414,6 +424,58 @@ class MainScreen(
                 checkSize(newSize)
             }
         })
+    }
+
+    /**
+     * Mouse drag on a divider resizes panels: the vertical separator sets the sidebar width,
+     * the Documents title row sets the Namespaces height, the Indexed Pages title row sets the
+     * Documents height. Returns true if the event was consumed.
+     */
+    fun handleDrag(m: MouseAction): Boolean {
+        val pos = m.position
+        when (m.actionType) {
+            MouseActionType.CLICK_DOWN -> {
+                if (!sidebarVisible || window.component !== root) return false
+                drag = when {
+                    sidebarSeparator.globalPosition?.let { sep -> pos.row >= sep.row && kotlin.math.abs(pos.column - sep.column) <= 1 } == true ->
+                        Drag.SIDEBAR
+                    pos.column < sidebarWidth && pos.row == docPane.globalPosition?.row -> Drag.NAMESPACES
+                    pos.column < sidebarWidth && pos.row == pagesTree.globalPosition?.row -> Drag.DOCUMENTS
+                    else -> null
+                }
+                return drag != null
+            }
+            MouseActionType.DRAG -> {
+                when (drag ?: return false) {
+                    // The separator sits one gap column right of the sidebar's last column.
+                    Drag.SIDEBAR -> setSidebarWidth(pos.column - 1)
+                    Drag.NAMESPACES -> resizePane(nsPane, pos.row)
+                    Drag.DOCUMENTS -> resizePane(docPane, pos.row)
+                }
+                return true
+            }
+            MouseActionType.CLICK_RELEASE -> {
+                if (drag == null) return false
+                drag = null
+                state.update { it.copy(sidebarWidth = sidebarWidth, namespacesRows = nsPane.pinnedRows, documentsRows = docPane.pinnedRows) }
+                return true
+            }
+            else -> return false
+        }
+    }
+
+    /** Sets [pane]'s body rows so its bottom edge lands just above [row], keeping room for the Pages tree. */
+    private fun resizePane(pane: ListPane<*>, row: Int) {
+        val top = pane.globalPosition?.row ?: return
+        val wanted = row - top - 1 - pane.footerHeight
+        val current = pane.pinnedRows ?: (pane.size.rows - 1 - pane.footerHeight)
+        val pagesRoom = pagesTree.size.rows - MIN_PAGES_ROWS
+        val max = current + maxOf(0, pagesRoom)
+        val rows = wanted.coerceIn(1, maxOf(1, max))
+        if (rows != pane.pinnedRows) {
+            pane.pinnedRows = rows
+            sidebar.invalidate()
+        }
     }
 
     /** Global keys (§8.2). Returns true if consumed. */
@@ -749,11 +811,13 @@ class MainScreen(
     val isOperationRunning: Boolean get() = currentOperation?.isActive == true
 
     companion object {
+        private const val MIN_PAGES_ROWS = 4
         val HELP = """
             Global
               tab / shift+tab   cycle focus      alt+1..4 / 1..4   select tool
               /                 focus input      ctrl+p            command palette
               ctrl+b            toggle sidebar   [ / ]             shrink / grow sidebar
+              mouse drag        sidebar edge or pane titles (Documents, Indexed Pages) to resize
               ctrl+r            refresh          ctrl+t            toggle theme
               escape            cancel / focus history
               ? / F1            help             ctrl+q / ctrl+c   quit

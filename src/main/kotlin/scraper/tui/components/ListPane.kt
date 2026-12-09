@@ -31,6 +31,10 @@ class ListPane<T>(
         set(v) { field = v; invalidate() }
     var footer: Line = emptyList()
     var preferredWidth = 32
+    /** Body rows chosen by the user (drag); overrides sizing to content. */
+    var pinnedRows: Int? = null
+        set(v) { field = v; invalidate() }
+    val footerHeight: Int get() = footerRows()
     val keys = mutableMapOf<Char, (T?) -> Unit>()
     var onEnter: (T) -> Unit = {}
 
@@ -46,7 +50,11 @@ class ListPane<T>(
 
     private fun contentRows(width: Int): Int = maxOf(1, items.size, emptyLines(width).size)
 
-    private fun bodyRows(): Int = if (maxRows == null) maxOf(1, size.rows - 1 - footerRows()) else minOf(maxRows, contentRows(size.columns))
+    private fun bodyRows(): Int = when {
+        maxRows == null -> maxOf(1, size.rows - 1 - footerRows())
+        pinnedRows != null -> pinnedRows!!
+        else -> minOf(maxRows, contentRows(size.columns))
+    }
     private fun footerRows() = if (footer.isEmpty()) 0 else 1
 
     override fun handleKeyStroke(k: KeyStroke): Interactable.Result {
@@ -81,7 +89,8 @@ class ListPane<T>(
         override fun getCursorLocation(c: ListPane<T>): TerminalPosition? = null
 
         override fun getPreferredSize(c: ListPane<T>): TerminalSize {
-            val rows = 1 + (maxRows?.let { minOf(it, contentRows(preferredWidth)) } ?: 3) + footerRows()
+            val body = pinnedRows ?: maxRows?.let { minOf(it, contentRows(preferredWidth)) } ?: 3
+            val rows = 1 + body + footerRows()
             return TerminalSize(preferredWidth, rows)
         }
 

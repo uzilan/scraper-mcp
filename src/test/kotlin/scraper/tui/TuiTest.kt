@@ -1,6 +1,9 @@
 package scraper.tui
 
+import com.googlecode.lanterna.TerminalPosition
 import com.googlecode.lanterna.TerminalSize
+import com.googlecode.lanterna.input.MouseAction
+import com.googlecode.lanterna.input.MouseActionType
 import com.googlecode.lanterna.input.KeyType
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.io.TempDir
@@ -202,6 +205,47 @@ class TuiTest {
             h.key(KeyType.ArrowDown)
             h.waitForText("POST /a")
             h.esc()
+        }
+    }
+
+    @Test fun `dragging dividers resizes sidebar and panes`() {
+        val t = TestSession(dir.resolve("data"))
+        listOf("alpha", "beta", "gamma").forEach { t.session.namespaces.create(it) }
+        TuiHarness(dir, t = t).use { h ->
+            h.waitForText("gamma")
+            fun mouse(type: MouseActionType, col: Int, row: Int) {
+                h.vt.addInput(MouseAction(type, 1, TerminalPosition(col, row))); h.idle(60)
+            }
+            fun drag(from: TerminalPosition, to: TerminalPosition) {
+                mouse(MouseActionType.CLICK_DOWN, from.column, from.row)
+                mouse(MouseActionType.DRAG, to.column, to.row)
+                mouse(MouseActionType.CLICK_RELEASE, to.column, to.row)
+            }
+            // sidebar width: drag the vertical separator
+            val sepCol = h.gui { nsPane.size.columns }
+            drag(TerminalPosition(sepCol + 1, 10), TerminalPosition(46, 10))
+            assertEquals(45, h.gui { nsPane.size.columns })
+            drag(TerminalPosition(46, 10), TerminalPosition(5, 10))
+            assertEquals(24, h.gui { nsPane.size.columns }) // clamped to minimum
+
+            // namespaces height: drag the Documents title row down
+            val docTitle = h.gui { docPane.globalPosition.row }
+            val nsBefore = h.gui { nsPane.size.rows }
+            drag(TerminalPosition(3, docTitle), TerminalPosition(3, docTitle + 5))
+            assertEquals(nsBefore + 5, h.gui { nsPane.size.rows })
+            assertEquals(docTitle + 5, h.gui { docPane.globalPosition.row })
+
+            // documents height: drag the Indexed Pages title row
+            val pagesTitle = h.gui { pagesTree.globalPosition.row }
+            val docBefore = h.gui { docPane.size.rows }
+            drag(TerminalPosition(3, pagesTitle), TerminalPosition(3, pagesTitle + 4))
+            assertEquals(docBefore + 4, h.gui { docPane.size.rows })
+            // cannot squeeze the pages tree away
+            drag(TerminalPosition(3, pagesTitle + 4), TerminalPosition(3, 39))
+            assertTrue(h.gui { pagesTree.size.rows } >= 4)
+
+            // clicks elsewhere still reach components
+            h.waitForText("gamma")
         }
     }
 

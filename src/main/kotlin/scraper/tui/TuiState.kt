@@ -20,6 +20,9 @@ private val log = KotlinLogging.logger {}
 data class TuiState(
     val lastNamespace: String? = null,
     val sidebarWidth: Int = 32,
+    /** Body rows of the Namespaces / Documents panes after the user dragged them; null = size to content. */
+    val namespacesRows: Int? = null,
+    val documentsRows: Int? = null,
     val theme: String = "dark",
     val inputHistory: Map<String, List<String>> = mapOf(
         "search" to emptyList(), "index-page" to emptyList(), "index-tree" to emptyList(), "discover" to emptyList(),
