@@ -63,6 +63,9 @@ class TuiApp(
             }
         } ?: saved.lastNamespace?.let { if (session.store.exists(it)) session.namespaces.use(it) }
 
+        // Anything still printed to stderr would draw over the screen: send it to a log file instead.
+        val originalErr = System.err
+        val errLog = if (terminalFactory == null) redirectStderr() else null
         val terminal = createTerminal()
         val lScreen = TerminalScreen(terminal)
         lanternaScreen = lScreen
@@ -99,8 +102,21 @@ class TuiApp(
             runCatching { lScreen.stopScreen() }
             if (terminalFactory == null) runCatching { Runtime.getRuntime().removeShutdownHook(restore) }
             session.close()
+            if (errLog != null) { System.setErr(originalErr); errLog.close() }
             started.countDown()
         }
+    }
+
+    private fun redirectStderr(): java.io.PrintStream? = try {
+        java.nio.file.Files.createDirectories(session.dirs.logs)
+        val out = java.io.PrintStream(
+            java.io.FileOutputStream(session.dirs.logs.resolve("tui-stderr.log").toFile(), true), true, Charsets.UTF_8,
+        )
+        System.setErr(out)
+        out
+    } catch (e: Exception) {
+        log.warn(e) { "could not redirect stderr" }
+        null
     }
 
     /** Runs [block] on the GUI thread and waits for it (tests). */

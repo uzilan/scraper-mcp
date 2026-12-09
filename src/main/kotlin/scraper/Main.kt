@@ -45,6 +45,16 @@ private fun prepareLogging(dirs: DataDirs, mcp: Boolean) {
     Files.createDirectories(dirs.logs)
     System.setProperty("scraper.logDir", dirs.logs.toString())
     if (mcp) System.setProperty("logback.configurationFile", "logback-mcp.xml")
+    bridgeJulToSlf4j()
+}
+
+/**
+ * Lucene (and other JDK-logging users) write to stderr through java.util.logging by default,
+ * which draws over the TUI and pollutes MCP stderr. Route it through SLF4J/logback instead.
+ */
+fun bridgeJulToSlf4j() {
+    org.slf4j.bridge.SLF4JBridgeHandler.removeHandlersForRootLogger()
+    org.slf4j.bridge.SLF4JBridgeHandler.install()
 }
 
 private fun runTui(common: CommonOptions, flags: TuiFlags) {

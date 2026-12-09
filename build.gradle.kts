@@ -36,6 +36,7 @@ dependencies {
     implementation(libs.clikt)
     implementation(libs.kotlin.logging)
     implementation(libs.logback)
+    implementation(libs.jul.to.slf4j)
 
     testImplementation(kotlin("test"))
     testImplementation(libs.junit.jupiter)
