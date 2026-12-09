@@ -104,7 +104,10 @@ class TreeView<T>(
             val body = maxOf(1, g.size.rows - 1 - if (footer.isEmpty()) 0 else 1)
             if (selected < offset) offset = selected
             if (selected >= offset + body) offset = selected - body + 1
-            if (rows.isEmpty()) Draw.line(g, 1, listOf(Seg(" $emptyText", fg = p.dim)), p)
+            if (rows.isEmpty()) {
+                Draw.wrap(listOf(Seg(emptyText, fg = p.dim)), maxOf(8, g.size.columns - 1), listOf(Seg(" ")), listOf(Seg(" ")))
+                    .take(body).forEachIndexed { i, l -> Draw.line(g, 1 + i, l, p) }
+            }
             for (r in 0 until body) {
                 val i = offset + r
                 val row = rows.getOrNull(i) ?: break

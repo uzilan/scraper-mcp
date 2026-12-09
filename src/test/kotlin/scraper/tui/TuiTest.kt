@@ -20,7 +20,10 @@ class TuiTest {
     private fun withNs(): TestSession = TestSession(dir.resolve("data")).withNamespace("docs")
 
     @Test fun `create namespace from empty state`() = TuiHarness(dir).use { h ->
-        h.waitForText("No namespaces yet — press n to create one.")
+        val screen = h.waitForText("No namespaces yet")
+        val sidebar = screen.lines().map { it.take(32).trim() }
+        assertTrue(sidebar.joinToString(" ").contains("No namespaces yet — press n to create one."), screen)
+        assertTrue(sidebar.none { it.endsWith("…") }, screen)
         h.waitForText("ns: no namespace")
         h.focus { nsPane }
         h.ch('n')

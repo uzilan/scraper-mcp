@@ -39,7 +39,14 @@ class ListPane<T>(
     fun select(index: Int) { selected = index.coerceIn(0, maxOf(0, items.size - 1)); invalidate() }
     fun selectWhere(pred: (T) -> Boolean) { items.indexOfFirst(pred).takeIf { it >= 0 }?.let { select(it) } }
 
-    private fun bodyRows(): Int = if (maxRows == null) maxOf(1, size.rows - 1 - footerRows()) else minOf(maxRows, maxOf(1, items.size))
+    /** Empty-state text word-wrapped to the pane width (never truncated). */
+    private fun emptyLines(width: Int): List<scraper.tui.Line> =
+        if (items.isNotEmpty() || emptyText.isEmpty()) emptyList()
+        else Draw.wrap(listOf(Seg(emptyText, fg = palette().dim)), maxOf(8, width - 1), listOf(Seg(" ")), listOf(Seg(" ")))
+
+    private fun contentRows(width: Int): Int = maxOf(1, items.size, emptyLines(width).size)
+
+    private fun bodyRows(): Int = if (maxRows == null) maxOf(1, size.rows - 1 - footerRows()) else minOf(maxRows, contentRows(size.columns))
     private fun footerRows() = if (footer.isEmpty()) 0 else 1
 
     override fun handleKeyStroke(k: KeyStroke): Interactable.Result {
@@ -74,7 +81,7 @@ class ListPane<T>(
         override fun getCursorLocation(c: ListPane<T>): TerminalPosition? = null
 
         override fun getPreferredSize(c: ListPane<T>): TerminalSize {
-            val rows = 1 + (maxRows?.let { minOf(it, maxOf(1, items.size)) } ?: 3) + footerRows()
+            val rows = 1 + (maxRows?.let { minOf(it, contentRows(preferredWidth)) } ?: 3) + footerRows()
             return TerminalSize(preferredWidth, rows)
         }
 
@@ -87,7 +94,7 @@ class ListPane<T>(
             if (selected >= offset + rows) offset = selected - rows + 1
             offset = offset.coerceIn(0, maxOf(0, items.size - rows))
             if (items.isEmpty()) {
-                Draw.line(g, 1, listOf(Seg(" $emptyText", fg = p.dim)), p)
+                emptyLines(g.size.columns).take(rows).forEachIndexed { i, l -> Draw.line(g, 1 + i, l, p) }
             }
             for (r in 0 until rows) {
                 val i = offset + r

@@ -142,7 +142,7 @@ class MainScreen(
 
         nsPane.emptyText = "No namespaces yet — press n to create one."
         nsPane.footer = listOf(Seg(" n new  d delete", fg = palette.dim))
-        docPane.footer = listOf(Seg(" u upload  d delete  r/R re-index", fg = palette.dim))
+        docPane.footer = listOf(Seg(" u upload  d delete  r/R reindex", fg = palette.dim))
         pagesTree.footer = listOf(Seg(" f filter  C clear  v view", fg = palette.dim))
         listOf(nsPane, docPane).forEach { it.layoutData = LinearLayout.createLayoutData(LinearLayout.Alignment.Fill) }
         pagesTree.layoutData = LinearLayout.createLayoutData(LinearLayout.Alignment.Fill, LinearLayout.GrowPolicy.CanGrow)
