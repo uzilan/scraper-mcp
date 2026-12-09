@@ -1,209 +1,137 @@
 # Scraper MCP
 
-Turn documentation websites and your own files into a searchable library. Scraper MCP lets you collect content, organize it by topic or project, and find relevant passages with links back to their sources.
+Scraper MCP turns documentation websites and local files into a searchable, namespaced library.
+Pages and files are fetched or uploaded, converted to text, chunked, embedded with a local
+`all-MiniLM-L6-v2` ONNX model, and stored in a local Lucene vector index. You then search by
+natural-language query and get relevant passages back with their source links.
 
-Use the browser interface to get started, or connect an AI assistant through MCP (Model Context Protocol) so it can search the same documentation while helping you work.
+The application never calls an LLM. When you use it from an AI assistant, the assistant writes
+the answer from the passages it gets back.
 
-You can:
+It has two interfaces over one shared core:
 
-- Add individual web pages or follow links across a documentation site.
-- Upload documents, including PDFs, Word files, spreadsheets, and API specifications.
-- Keep separate libraries for different projects using **namespaces**.
-- Search in natural language instead of needing exact keywords.
+- **MCP server** (`scraper mcp`): stdio server for Claude Code, Claude Desktop, Codex, VS Code Copilot and other MCP clients.
+- **Terminal UI** (`scraper` / `scraper tui`): a full-screen Lanterna interface that can do everything the MCP server does.
 
-Search returns passages from the content you have added, not generated answers or live web search results. You do not need an AI account or API key to use the browser interface.
+## Prerequisites
 
-## Quick start: use it in your browser
+- **JDK 25** (or newer) on `PATH` or in `JAVA_HOME`. The launcher checks this before it starts the JVM.
+- macOS or Linux. Windows is best-effort.
+- Network access on first use, to download the embedding model (~90 MB) from Hugging Face.
 
-### 1. Install the prerequisites
-
-You need:
-
-- **Git** to download the project.
-- **uv** to install and run the Python dependencies. See the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
-- **Python 3.13 or newer**. uv can download a compatible Python version if one is not available.
-- **Node.js 22 or newer**, with **npm**, to build the browser interface. Get them from the [Node.js download page](https://nodejs.org/en/download).
-
-You need an internet connection for installation and the initial search-model download, as well as to fetch web pages. The first indexing operation may take longer while the model downloads.
-
-### 2. Download and prepare the project
-
-Open a terminal and run:
+## Build
 
 ```bash
-git clone https://github.com/uzilan/scraper-mcp.git
-cd scraper-mcp
-uv sync --locked
-cd ui
-npm ci
-npm run build
-cd ..
+./gradlew build            # compile + test
+./gradlew installDist      # launcher at build/install/scraper/bin/scraper
 ```
 
-If you already have the project, skip the clone and start from its `scraper-mcp` directory. You only need to build the interface again after updating its code.
-
-### 3. Start the server
-
-From the `scraper-mcp` directory, run:
+Other useful commands:
 
 ```bash
-uv run python server.py
+./gradlew test --tests 'scraper.core.index.IndexerTest'
+./gradlew run --args="tui --data-dir /tmp/scraper-dev"
+SCRAPER_IT=1 ./gradlew test --tests 'scraper.core.OnnxEmbedderIT'   # opt-in test with the real model
 ```
 
-Leave this terminal open, then visit **[http://localhost:8000/ui/](http://localhost:8000/ui/)** in your browser. If the server is quiet, that is normal; open the browser to check that it is ready.
-
-Press **Ctrl+C** in the terminal to stop the server. To use it again, run the same command; you do not need to reinstall dependencies.
-
-## Try your first search
-
-Start with a file so you can try the complete workflow without choosing a website:
-
-1. In the **Namespace** panel, enter `my-docs` in the **new namespace…** field and click **Add**. A namespace is simply a named library; creating one selects it automatically.
-2. Click the **+** beside **Documents** and upload this project's `README.md`. You can also drag a file onto the Documents panel.
-3. Wait for the upload to finish and the filename to appear in the list.
-4. Select **Search**, type `How do I start the server?`, and press **Enter**.
-5. Read the matching passages and follow their source links to view the original content.
-
-Search covers only the selected namespace. To work with another library, click its name in the Namespace panel.
-
-Namespace names must be 3–63 characters long, use only letters, numbers, hyphens, or underscores, and start and end with a letter or number. For example: `my-docs`, `payments-api`, or `team_notes`.
-
-## Add your own content
-
-### Documentation websites
-
-Select a namespace, then choose a tool from the top bar:
-
-| Tool | What to do |
-| --- | --- |
-| **Index Page** | Paste a page URL and press Enter to make that page searchable. This is the best place to start with a new site. |
-| **Index Tree** | Paste a starting URL to index it and follow links on the same domain. Start with a small **Depth**, such as `1`, before collecting more pages. |
-| **Discover Links** | Preview reachable URLs without adding their content to your library. Use it to check what a crawl might include. |
-
-**Depth** controls how many links away from the starting page the crawl can go. Larger values can collect many more pages, including pages outside the documentation section if they share the same domain. Only index content you are permitted to access and collect.
-
-Wait for indexing to finish before searching. For API documentation, you can provide an OpenAPI/Swagger specification URL or upload its JSON or YAML file.
-
-### Files
-
-Use the **+** button beside Documents or drag files onto that panel. Uploaded files become searchable in the selected namespace automatically.
-
-Supported file types:
-
-- **PDF:** `.pdf` with extractable text; scanned images need OCR elsewhere first.
-- **Word:** `.docx` (convert older `.doc` files first).
-- **Excel:** `.xlsx`.
-- **Text and Markdown:** `.txt`, `.md`.
-- **JSON and YAML**, including OpenAPI/Swagger specifications: `.json`, `.yaml`, `.yml`.
-
-## Use it with an AI assistant through MCP
-
-The browser is optional. If your assistant supports **local MCP servers over stdio**, it can start Scraper MCP and use its tools directly. Node.js and the interface build are only needed if you also want the browser interface.
-
-After cloning the project and running `uv sync --locked`, add a server to your assistant's MCP settings with:
-
-- **Name:** `scraper`
-- **Command:** `uv` (use its full executable path if your assistant cannot find it)
-- **Arguments:** `run`, `--directory`, `/absolute/path/to/scraper-mcp`, `python`, `server.py`
-- **Environment:** `MCP_ONLY=1`
-
-Replace `/absolute/path/to/scraper-mcp` with the actual location on your computer. Each argument is a separate entry, not one combined string. On Windows, you can use forward slashes in paths, such as `C:/Users/you/projects/scraper-mcp`.
-
-`MCP_ONLY=1` runs just the MCP connection, avoiding conflicts with a separately running browser server. Omit it if you want the assistant's server to also serve the browser interface on port 8000; build the interface first and do not start another server on that port.
-
-### Example: Codex
-
-Add this to `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.scraper]
-command = "uv"
-args = ["run", "--directory", "/absolute/path/to/scraper-mcp", "python", "server.py"]
-
-[mcp_servers.scraper.env]
-MCP_ONLY = "1"
-```
-
-Alternatively, let the CLI add the same configuration for you:
+## Terminal UI
 
 ```bash
-codex mcp add scraper --env MCP_ONLY=1 -- uv run --directory /absolute/path/to/scraper-mcp python server.py
+build/install/scraper/bin/scraper                     # same as `scraper tui`
+build/install/scraper/bin/scraper tui --namespace my-docs
 ```
 
-Use either method, not both. If your project path contains spaces, quote it in the command. See the [Codex MCP documentation](https://developers.openai.com/codex/mcp) for client-specific options.
+Options: `--namespace NAME`, `--data-dir PATH`, `--request-interval-ms N`, `--emoji`, `--no-state`.
 
-### Example: Claude Desktop
+The layout has a sidebar on the left (Namespaces, Documents, Indexed Pages), tools on the right
+(Search, Index Page, Index Tree, Discover) with a history of results under them, and a status bar
+at the bottom. Press `?` or `F1` for the full key list. The most useful keys:
 
-Open **Settings → Developer → Edit Config** to edit `claude_desktop_config.json`. Add `scraper` under `mcpServers`; preserve any servers already configured.
+| Key | Action |
+|---|---|
+| `tab` / `shift+tab` | Move focus between panes |
+| `alt+1`…`alt+4` (or `1`…`4` outside text boxes) | Pick a tool |
+| `ctrl+p` | Command palette |
+| `n` / `d` / `enter` (Namespaces) | New / delete / use namespace |
+| `u` / `d` / `r` / `R` / `v` (Documents) | Upload / delete / re-index one / re-index all / view |
+| `f` / `C` / `v` / `o` / `y` (Indexed Pages) | Filter / clear index / view / open in browser / copy URL |
+| `escape` | Cancel the running operation |
+| `ctrl+q` | Quit |
+
+The terminal must be at least 80×24. Set `NO_COLOR` for a monochrome theme, or press `ctrl+t` to
+switch between the dark and light themes.
+
+## MCP client configuration
+
+Build once with `./gradlew installDist`. MCP clients start the server from any working directory,
+so always pass `--data-dir` with an absolute path. Example for Claude Desktop:
 
 ```json
 {
   "mcpServers": {
     "scraper": {
-      "command": "uv",
-      "args": ["run", "--directory", "/absolute/path/to/scraper-mcp", "python", "server.py"],
-      "env": {
-        "MCP_ONLY": "1"
-      }
+      "command": "/absolute/path/to/scraper-mcp/build/install/scraper/bin/scraper",
+      "args": ["mcp", "--data-dir", "/absolute/path/to/scraper-mcp/data"]
     }
   }
 }
 ```
 
-Save the file and fully quit and reopen Claude Desktop. See the [local MCP server setup guide](https://modelcontextprotocol.io/docs/develop/connect-local-servers) for help locating the configuration and troubleshooting connections.
+For Claude Code:
 
-### Example: VS Code with GitHub Copilot
-
-Create `.vscode/mcp.json` in the workspace where you want to use the assistant. This format uses `servers`, not `mcpServers`:
-
-```json
-{
-  "servers": {
-    "scraper": {
-      "type": "stdio",
-      "command": "uv",
-      "args": ["run", "--directory", "/absolute/path/to/scraper-mcp", "python", "server.py"],
-      "env": {
-        "MCP_ONLY": "1"
-      }
-    }
-  }
-}
+```bash
+claude mcp add scraper -- /absolute/path/to/scraper-mcp/build/install/scraper/bin/scraper mcp --data-dir /absolute/path/to/scraper-mcp/data
 ```
 
-Run **MCP: List Servers** from the Command Palette, select `scraper`, and start it. Review any trust prompt before allowing the server to run. See the [VS Code MCP documentation](https://code.visualstudio.com/docs/copilot/customization/mcp-servers) for other configuration locations.
+The server provides 15 tools: `create_namespace`, `use_namespace`, `delete_namespace`,
+`list_namespaces`, `current_namespace`, `index_page`, `index_tree`, `discover_links`,
+`list_indexed_pages`, `clear_index`, `upload_document`, `list_documents`, `delete_document`,
+`reindex_documents` and `search_docs`. A typical flow is `create_namespace` → `index_tree` or
+`upload_document` → `search_docs`.
 
-All examples use an absolute project path, so the assistant can launch the server from any working directory. Replace the placeholder before saving, and merge the example into existing settings rather than replacing them. You do not need to start the MCP server manually; the client launches it.
+The model is loaded in the background when the server starts. If a tool that needs it is called
+during the first download, the tool says so and asks you to try again shortly.
 
-### Try the connection
+The MCP server and the TUI can run at the same time against the same data directory. Writes to
+one namespace are serialized. If one process holds the write lock for more than 5 seconds, the
+other gets `Namespace '…' is busy`.
 
-Reconnect or restart your assistant as needed, and check that the `scraper` tools are available. Then try prompts such as:
+## Data location
 
-> Create a namespace called my-docs, then index this documentation page: [paste your URL].
+Default `./data` (relative to the working directory). Override with `--data-dir` or `SCRAPER_DATA_DIR`.
 
-> Use the my-docs namespace and search for how authentication works. Include the source links.
+```
+data/
+├── index/<namespace>/       Lucene index + namespace.json
+├── uploads/<namespace>/     uploaded files (kept by clear_index; use reindex_documents)
+├── models/all-MiniLM-L6-v2/ model.onnx, tokenizer.json (override: SCRAPER_MODEL_DIR)
+├── logs/scraper.log         rolling log (1 MB × 3)
+└── tui_state.json           TUI preferences
+```
 
-The key tools are `create_namespace`, `use_namespace`, `index_page`, `index_tree`, and `search_docs`. Select a namespace before indexing or searching. Scraper MCP retrieves source material; your assistant supplies any explanation or generated answer.
+## Crawling etiquette
 
-## Your data and everyday use
-
-- Libraries and indexed content are saved in `data/chroma/`; uploaded files are saved in `data/uploads/`. They survive server restarts. Back up the `data/` directory with the server stopped if you want to keep a copy.
-- After restarting, select your namespace again before indexing or searching.
-- Deleting a namespace removes its indexed content and uploaded files. Deleting a document removes that file and its search entries.
-- Each running server has one active namespace shared by its connected clients. Avoid switching libraries in another browser tab or assistant session during an operation.
-- Separate MCP-only and browser servers do not share the active selection; choose a namespace in each. Prefer one server at a time when changing stored content.
-
-**Use on a trusted machine and network.** There is no login or access control, and the default browser server listens on all network interfaces. Do not expose it to the internet or an untrusted network. When connected to an assistant, retrieved content may be sent to that assistant's model provider.
+Every request, including Swagger UI scripts and specs, honors `robots.txt` (RFC 9309, product token
+`scraper-mcp`, `Crawl-delay` capped at 30 s). Requests to the same origin are at least 1 s apart by
+default. Change this with `--request-interval-ms N` or `SCRAPER_REQUEST_INTERVAL_MS` (minimum 100).
+You cannot turn off the `robots.txt` checks.
 
 ## Troubleshooting
 
-| Problem | What to try |
-| --- | --- |
-| `uv` or `npm` is not found | Install the missing prerequisite, then open a new terminal. For MCP, use the full path to `uv` if needed. |
-| The browser cannot connect | Keep the server terminal open, check it for errors, and use `http://localhost:8000/ui/`. |
-| `/ui/` returns “Not Found” | Run `npm ci` and `npm run build` inside `ui/`, then restart the server. |
-| Port 8000 is already in use | Stop the other server, or run `uv run uvicorn router:app --host 127.0.0.1 --port 8001` for browser-only use and open `http://localhost:8001/ui/`. |
-| “No namespace selected” or “Namespace is empty” | Create or select a namespace, then upload a file or index a page before searching. |
-| The first upload or indexing operation is slow | Allow time for the search model to download; check your internet connection if the download fails. |
-| A page cannot be indexed or has no useful text | Try a directly accessible page or upload a document instead. Pages requiring login or JavaScript rendering may not work; the scraper does not run an interactive browser. |
-| Search does not find what you expected | Check the selected namespace and whether the content finished indexing. Try a more specific query or add the relevant page or file. |
+| Message | Fix |
+|---|---|
+| `scraper: Java 25 not found. Install JDK 25 and set JAVA_HOME or add java to PATH.` | Install JDK 25. |
+| `scraper: JAVA_HOME is set to '…' but no java executable was found there. Point JAVA_HOME to a JDK 25.` | Fix `JAVA_HOME`. |
+| `scraper: Java 25 or newer required, found Java N at '…'. Point JAVA_HOME to a JDK 25.` | Point `JAVA_HOME` to JDK 25. |
+| `Failed to download embedding model: …` | Check network access to huggingface.co, or put `model.onnx` and `tokenizer.json` in a folder and set `SCRAPER_MODEL_DIR` to it. |
+| `scraper tui requires an interactive terminal` | Run the TUI in a real terminal, not with redirected stdin. |
+
+MCP clients often start servers without your shell's `PATH`. If the server does not start, set
+`JAVA_HOME` in the client configuration's `env`:
+
+```json
+"env": { "JAVA_HOME": "/path/to/jdk-25" }
+```
+
+The launcher's error messages go to stderr, so they appear in the MCP client's server log.
+Application logs are in `data/logs/scraper.log`.

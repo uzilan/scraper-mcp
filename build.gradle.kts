@@ -1,0 +1,86 @@
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
+    application
+}
+
+group = "scraper"
+version = "0.1.0"
+
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+    jvmToolchain(25)
+}
+
+dependencies {
+    implementation(libs.coroutines.core)
+    implementation(libs.serialization.json)
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.cio)
+    implementation(libs.mcp.sdk)
+    implementation(libs.jsoup)
+    implementation(libs.flexmark)
+    implementation(libs.flexmark.html2md)
+    implementation(libs.flexmark.tables)
+    implementation(libs.jtokkit)
+    implementation(libs.lucene.core)
+    implementation(libs.onnxruntime)
+    implementation(libs.djl.tokenizers)
+    implementation(libs.pdfbox)
+    implementation(libs.poi.ooxml)
+    implementation(libs.snakeyaml.engine)
+    implementation(libs.lanterna)
+    implementation(libs.clikt)
+    implementation(libs.kotlin.logging)
+    implementation(libs.logback)
+
+    testImplementation(kotlin("test"))
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.mockk)
+    testImplementation(libs.ktor.client.mock)
+    testRuntimeOnly(libs.junit.launcher)
+}
+
+val jvmFlags = listOf(
+    "-Xmx1g",
+    "--add-modules", "jdk.incubator.vector",
+    "--enable-native-access=ALL-UNNAMED",
+)
+
+application {
+    mainClass = "scraper.MainKt"
+    applicationName = "scraper"
+    applicationDefaultJvmArgs = jvmFlags
+}
+
+tasks.named<JavaExec>("run") {
+    standardInput = System.`in`
+}
+
+tasks.test {
+    useJUnitPlatform()
+    jvmArgs(jvmFlags)
+    environment("SCRAPER_IT", System.getenv("SCRAPER_IT") ?: "")
+}
+
+val generateVersion by tasks.registering {
+    val out = layout.buildDirectory.dir("generated/version")
+    val v = project.version.toString()
+    inputs.property("version", v)
+    outputs.dir(out)
+    doLast {
+        val f = out.get().file("scraper/BuildInfo.kt").asFile
+        f.parentFile.mkdirs()
+        f.writeText("package scraper\n\nobject BuildInfo {\n    const val VERSION = \"$v\"\n}\n")
+    }
+}
+kotlin.sourceSets.main { kotlin.srcDir(generateVersion) }
+
+tasks.named<CreateStartScripts>("startScripts") {
+    (unixStartScriptGenerator as org.gradle.jvm.application.scripts.TemplateBasedScriptGenerator).template =
+        resources.text.fromFile("src/dist-templates/unixStart.txt")
+}

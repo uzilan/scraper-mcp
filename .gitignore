@@ -53,3 +53,7 @@ ui/dist/
 
 # Tools
 .superpowers/
+
+# Gradle / Kotlin
+.gradle/
+.kotlin/
