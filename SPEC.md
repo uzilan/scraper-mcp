@@ -1,6 +1,6 @@
 # Scraper MCP — Specification
 
-Status: Draft · Date: 2026-12-09
+Status: Draft · Date: 2026-12-12
 
 This document specifies Scraper MCP, a **Kotlin (JVM)** application made of:
 
@@ -27,7 +27,9 @@ Two interfaces sit on one shared core:
 
 - Namespace (library) management.
 - Indexing single pages, recursive same-domain crawls, link discovery.
-- OpenAPI/Swagger detection and per-operation indexing (including Swagger UI pages).
+- OpenAPI/Swagger detection and per-operation indexing (including Swagger UI, Redoc, RapiDoc, Scalar and Stoplight Elements pages, and specs at well-known paths).
+- Preferring machine-readable versions of pages when a site publishes them (`llms.txt`, Markdown alternates).
+- Optional JavaScript rendering of pages in headless Chrome (opt-in, §4.15).
 - Uploading and indexing local files (PDF, DOCX, XLSX, JSON/YAML, TXT, MD).
 - Semantic search returning chunks + references.
 - A TUI exposing every capability the MCP server exposes.
@@ -35,7 +37,7 @@ Two interfaces sit on one shared core:
 ### 1.2 Out of scope
 
 - Authentication / multi-user access control.
-- JavaScript rendering of pages (no headless browser).
+- JavaScript rendering by default: pages are fetched as static HTML unless rendering is requested (§4.15).
 - Any HTTP/REST API or web interface; the application opens no network listener.
 
 ---
@@ -69,16 +71,20 @@ Single Gradle module, root package `scraper`.
 | Package / file | Responsibility |
 |---|---|
 | `scraper.Main` | CLI entry point (Clikt): `tui`, `mcp` subcommands. |
-| `scraper.core.Session` | Holds `DataDirs`, the `VectorStore`, the `Embedder`, and the active namespace. |
+| `scraper.core.Session` | Holds `DataDirs`, the `VectorStore`, the `Embedder`, the `Renderer`, the default render mode, and the active namespace. |
 | `scraper.core.Namespaces` | Create / use / delete / list / current. |
 | `scraper.core.Messages` | All user-facing result strings as constants/functions (single source of truth for MCP + TUI + tests). |
 | `scraper.core.fetch.Fetcher` | HTTP fetch, redirects, content-type predicates. |
 | `scraper.core.fetch.Robots` | robots.txt fetch, cache, parse, allow check (§4.1.1). |
 | `scraper.core.fetch.RateLimiter` | Per-origin request pacing (§4.1.2). |
+| `scraper.core.fetch.Alternates` | `llms.txt` fetch/cache/parse and Markdown-alternate lookup (§4.13). |
 | `scraper.core.parse.HtmlToMarkdown` | HTML cleanup → Markdown. |
 | `scraper.core.parse.Chunker` | Token-based chunking. |
 | `scraper.core.parse.Links` | HTML and Markdown link extraction. |
-| `scraper.core.openapi.*` | OpenAPI detection, Swagger UI spec resolution, operation → document, schema → text. |
+| `scraper.core.openapi.*` | OpenAPI detection (JSON and YAML), API-viewer spec resolution (§4.6.3), well-known path discovery (§4.14), operation → document, schema → text. |
+| `scraper.core.render.Renderer` | Interface: `suspend fun render(url: String): String?` (rendered HTML or null) and `val status: StateFlow<RendererStatus>` (§4.15). |
+| `scraper.core.render.ChromeRenderer` | Headless Chrome over the Chrome DevTools Protocol (Ktor WebSocket client). |
+| `scraper.core.render.BrowserLocator` | Finds an installed Chrome/Chromium/Edge or downloads `chrome-headless-shell` (§4.15.1). |
 | `scraper.core.files.*` | File text extraction, upload storage, list/delete documents. |
 | `scraper.core.index.Indexer` | `indexPage`, `indexTree`, `discoverLinks`, `listIndexedPages`, `clearIndex`, `reindexDocuments`. |
 | `scraper.core.search.Search` | `searchDocs`. |
@@ -131,6 +137,8 @@ data/
 │   └── all-MiniLM-L6-v2/
 │       ├── model.onnx
 │       └── tokenizer.json
+├── browsers/
+│   └── chrome-headless-shell-<version>/   # only if downloaded (§4.15.1)
 ├── logs/
 │   └── scraper.log               # Rolling log (logback), 1 MB × 3
 └── tui_state.json                # TUI preferences (optional)
@@ -297,7 +305,7 @@ Follows RFC 9309.
 | Group selection | Group whose `user-agent` matches the product token `scraper-mcp` (case-insensitive); otherwise the `*` group; otherwise allow all. Multiple matching groups are merged. |
 | Rule matching | Match against path + query (percent-encoding normalized). `*` matches any sequence, `$` anchors the end. Longest matching rule wins; on equal length `Allow` wins. No matching rule → allowed. `/robots.txt` itself is always allowed. |
 | `Crawl-delay` | Non-standard but honored: seconds (decimal allowed) from the selected group raise that origin's request interval (§4.1.2), capped at 30 s. |
-| Applies to | All fetches: `index_page`, `index_tree`, `discover_links`, Swagger spec resolution. There is no option to ignore robots.txt. |
+| Applies to | All fetches: `index_page`, `index_tree`, `discover_links`, API-viewer spec resolution, `llms.txt` and Markdown alternates (§4.13), well-known spec paths (§4.14), and pages and subresources loaded by the renderer (§4.15). There is no option to ignore robots.txt. |
 
 Parser lives in `scraper.core.fetch.Robots` (hand-written; no extra dependency).
 
@@ -316,11 +324,11 @@ On the `Content-Type` header (case-insensitive):
 
 | Predicate | Rule |
 |---|---|
-| `isOpenapi` | contains `json` **and** body parses as a JSON object with key `paths` **and** key `openapi` or `swagger` |
+| `isOpenapi` | (contains `json` and body parses as JSON) **or** (contains `yaml`, or the URL path ends in `.yaml`/`.yml`, and body parses as YAML); the result is an object with key `paths` **and** key `openapi` or `swagger` |
 | `isPlainText` | contains `text/plain` or `text/markdown` |
 | `isHtml` | contains `text/html`, **or** header is absent/empty |
 
-Handling order: OpenAPI → plain text → HTML. (A JSON response that is not OpenAPI and not HTML falls through to the HTML branch and typically yields no content.)
+Handling order: OpenAPI → plain text → HTML. (A JSON response that is not OpenAPI and not HTML falls through to the HTML branch and typically yields no content.) The HTML branch first looks for a Markdown alternate (§4.13), then renders if the render mode says so (§4.15), then converts (§4.3).
 
 ### 4.3 HTML → Markdown
 
@@ -328,7 +336,7 @@ Handling order: OpenAPI → plain text → HTML. (A JSON response that is not Op
 2. Remove `nav`, `footer`, `script`, `style`, `header`, `aside`, `noscript`, `template`, `button` elements and ARIA `navigation` / `banner` / `contentinfo` / `complementary` / `search` regions. Also remove elements whose class or id words (split on `-`, `_`, `:`, `/`) start with `sidebar`, `sidenav`, `breadcrumb`, `navbar`, or equal `toc`, unless they contain `main`, `article`, `[role=main]` or `h1`. (Link extraction, §4.7, still uses the full page.)
 3. Convert `<body>` to Markdown with **flexmark-java** `FlexmarkHtmlConverter` (ATX headings, inline links kept, tables to GFM tables).
 4. Chunk (§4.5).
-5. Before chunking, detect Swagger UI links (§4.6.3) and index each resolved spec as separate OpenAPI records under the spec URL.
+5. Before chunking, detect API viewers (§4.6.3) and index each resolved spec as separate OpenAPI records under the spec URL.
 
 Tests assert structure (headings, links, code blocks preserved; removed elements absent), not exact text.
 
@@ -379,13 +387,25 @@ Lines joined with `\n`, absent sections omitted. Record: `chunkIndex = -1`, `isO
 - Max depth 4; cycle protection via a visited set of ref names / object identities.
 - For request/response `content`, use the first media type with a schema.
 
-#### 4.6.3 Swagger UI discovery
+#### 4.6.3 API viewer discovery
+
+Spec URLs are collected from the page (static or rendered HTML) in this order, deduplicated, each resolved against the page URL unless noted:
+
+| Viewer | Where the spec URL is |
+|---|---|
+| Redoc | `<redoc spec-url="…">`, or `Redoc.init("…"` / `Redoc.init('…'` in an inline script |
+| RapiDoc | `<rapi-doc spec-url="…">` |
+| Scalar | `<script id="api-reference" data-url="…">` |
+| Stoplight Elements | `<elements-api apiDescriptionUrl="…">` |
+| Swagger UI | the steps below |
+
+Swagger UI:
 
 1. Find `<a href>` whose absolute URL (fragment stripped) matches `/swagger/index\.html$`.
 2. For each, with `base` = URL minus last path segment and `apiBase` = `scheme://host[:port]`:
    - Fetch `{base}/swagger-initializer.js`; regex `url:\s*["']([^"']+)["']`; if matched and not containing `petstore` → `[resolve(apiBase, match)]`.
    - Else fetch `{base}/index.js`; regex `JSON\.parse\('(.+?)'\)`; parse JSON; every `urls[].url` resolved against `apiBase`.
-3. Fetch each spec; if `isOpenapi`, index under the spec URL.
+3. Fetch each spec; if `isOpenapi`, index under the spec URL. (Applies to all viewers above.)
 
 ### 4.7 Link extraction
 
@@ -425,17 +445,23 @@ return "Indexed $indexed pages ($skipped skipped, $failed failed, $blocked block
 - Requests are paced by the rate limiter (§4.1.2), so a crawl of N pages on one origin takes at least (N − 1) × interval.
 - `onProgress: suspend (String) -> Unit`. MCP wires it to logging notifications; the TUI to the history entry's live log.
 - Cancellable via coroutine cancellation; pages already committed stay.
+- `render` (§4.15) applies to every HTML page of the crawl; when a page is rendered, its links are taken from the rendered DOM.
+- Before the BFS, well-known spec paths on the start URL's origin are probed (§4.14). Each spec found is indexed under its URL (skipped if already indexed and `force` is false), reported as `[indexed] {specUrl}` / `[skipped] {specUrl}`, and counted in `indexed` / `skipped`. Paths that are missing produce no progress line.
+- When a page is indexed from its Markdown alternate (§4.13), its links for the crawl still come from the HTML page.
+- Full signature: `indexTree(url, maxDepth = 2, force = false, render = session default, onProgress)`.
 
 ### 4.9 `discoverLinks(url, maxDepth = 2, onProgress)`
 
-Same BFS and link rules, writes nothing, requires no namespace. Every visited URL (including start) that robots.txt allows is appended to the result and passed to `onProgress(url)`; disallowed URLs are left out and not followed. Rate limiting applies. Pages at `depth == maxDepth` and leaves are not fetched. Returns ordered list.
+Same BFS and link rules, writes nothing, requires no namespace. Takes `render` (§4.15): rendered pages contribute the links of their rendered DOM. Every visited URL (including start) that robots.txt allows is appended to the result and passed to `onProgress(url)`; disallowed URLs are left out and not followed. Rate limiting applies. Pages at `depth == maxDepth` and leaves are not fetched. Returns ordered list.
 
-### 4.10 `indexPage(url)`
+### 4.10 `indexPage(url, render = session default)`
 
 Fetch, `indexResponse`, then build the result:
 
 - `Indexed {n} chunks from {url}` or `Indexed {n} operations from {url}` (n = records stored for `url`),
+- followed by ` (Markdown version: {altUrl})` when the Markdown alternate was used (§4.13), or ` (rendered)` when the page was rendered (§4.15),
 - plus `\n  + {n} operations from {specUrl}` per Swagger spec indexed,
+- plus `\n  (JavaScript rendering unavailable: {reason})` when rendering was requested but no browser could be started (the static HTML was indexed instead),
 - failures: `Failed to fetch {url}` / `Blocked by robots.txt: {url}` / `No content extracted from {url}`.
 
 ### 4.11 File indexing
@@ -465,6 +491,67 @@ Rebuilds search records from files already stored in `data/uploads/<ns>/`, witho
 - Result: one line per file, in the §4.11 result strings, followed for the all-files case by a summary `Re-indexed {ok} of {total} documents.` No stored files → `No documents to re-index.`
 - Cancellable between files.
 
+### 4.13 Machine-readable alternates
+
+Many documentation platforms publish an LLM-friendly Markdown version of every page. When a fetched page is HTML, the indexer prefers that version.
+
+**Lookup, in order:**
+
+1. `<link rel="alternate" type="text/markdown" href="…">` in the page's `<head>`, resolved against the page URL. Same origin only.
+2. The origin's `llms.txt` (`{origin}/llms.txt`): if it lists a Markdown link whose URL, with a trailing `.md` removed, equals the page URL (both with fragment stripped and trailing `/` ignored), that link is the alternate.
+
+**`llms.txt` handling:** fetched at most once per origin per process and cached like robots.txt (24 h; 4xx or a non-text response → no entries; 5xx, timeout or network error → no entries, retried after 5 min). Parsed with the Markdown link regex of §4.7; only same-origin links ending in `.md` are kept. The fetch goes through robots.txt and the rate limiter. Size limit 2 MiB.
+
+**Using an alternate:** fetch it (robots + rate limiter). If the result is `Ok`, plain text (§4.2) and non-blank, chunk its body (§4.4–4.5) and store the records under the **page** URL, not the alternate's URL, so references point at the human-readable page. Otherwise fall back to the normal HTML path (§4.15, §4.3). API viewers (§4.6.3) are still detected on the HTML page.
+
+**Effect on crawling:** links for `index_tree` / `discover_links` are always taken from the HTML (or rendered) page, never from the alternate. Indexing an `llms.txt` URL directly keeps working as in §4.7 (its links are leaves).
+
+There is no option to disable alternates.
+
+### 4.14 Well-known OpenAPI paths
+
+At the start of `index_tree`, the following paths are fetched on the start URL's origin, in order: `/openapi.json`, `/openapi.yaml`, `/swagger.json`, `/v3/api-docs`, `/swagger/v1/swagger.json`. Each request goes through robots.txt and the rate limiter (so this adds up to 5 × interval to a crawl). A response that is `Ok` and `isOpenapi` (§4.2) is indexed as OpenAPI records under its URL (§4.8). Anything else is ignored silently. `index_page` and `discover_links` do not probe.
+
+### 4.15 JavaScript rendering
+
+Some sites deliver an almost empty HTML shell and build the content with JavaScript. Rendering loads such pages in headless Chrome and indexes the resulting DOM.
+
+**Render mode** (`never` | `auto` | `always`), per operation:
+
+| Mode | Behavior |
+|---|---|
+| `never` | Never render. |
+| `auto` | Render an HTML page only if it is *thin*: after the removals of §4.3 step 2, the body's visible text has fewer than 200 non-whitespace characters. |
+| `always` | Render every HTML page. |
+
+Default: `never`. The process default is set with `--render MODE` (CLI, §8.12) or env `SCRAPER_RENDER`. `index_page`, `index_tree` and `discover_links` take an optional `render` argument that overrides it. Rendering applies only to the HTML branch, after the Markdown alternate lookup (§4.13): a page with a usable alternate is never rendered. OpenAPI and plain-text responses are never rendered.
+
+**Rendering one page:**
+
+1. The page URL has already been fetched statically (robots-checked, rate-limited, redirects followed). The browser navigates to the final URL of that fetch, so no second rate-limiter slot is used for the document itself.
+2. Requests made by the page are intercepted (CDP `Fetch` domain):
+   - `data:` and `blob:` URLs: allowed.
+   - Images, media, fonts and stylesheets: blocked (not needed for text).
+   - Other documents (navigations away, frames): blocked.
+   - Scripts, XHR/fetch and other subresources over `http`/`https`: allowed if robots.txt allows the URL for its origin (§4.1.1); not rate-limited (they are part of loading one page, not crawling).
+3. Wait for the `load` event, then until no request has been in flight for 500 ms, capped at 15 s from navigation start.
+4. Read `document.documentElement.outerHTML`. This HTML goes through §4.3, §4.6.3 and §4.7 in place of the static HTML.
+5. Close the tab.
+
+Renders run one at a time per process. A render that fails or times out falls back to the static HTML (logged, not counted as a failure).
+
+**Browser process:** one per process, started lazily on the first render and reused. Flags: `--headless`, `--remote-debugging-port=0`, `--remote-debugging-address=127.0.0.1`, `--user-data-dir=<new temp dir>`, `--no-first-run`, `--no-default-browser-check`, `--disable-extensions`, `--disable-sync`, `--disable-background-networking`, `--disable-gpu`, `--mute-audio`. The DevTools WebSocket URL is read from the browser's stderr (`DevTools listening on ws://…`). On session close the browser is terminated and the temp profile deleted. If the browser exits, the next render starts a new one.
+
+If no browser can be started (none found and download failed or disabled), rendering is unavailable for that operation: pages are indexed from static HTML and the result notes it (§4.10). `index_tree` emits one progress line `[failed] JavaScript rendering unavailable: {reason}` and does not count it.
+
+#### 4.15.1 Locating a browser
+
+In order:
+
+1. `--chrome PATH` (CLI) or env `SCRAPER_CHROME`: use that executable; error if it does not exist.
+2. An installed browser: on macOS `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`, `/Applications/Chromium.app/Contents/MacOS/Chromium`, `/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge`; on Linux, the first of `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, `microsoft-edge` on `PATH`; on Windows (best-effort), the standard Program Files locations.
+3. Download Chrome for Testing `chrome-headless-shell` for the platform (`mac-arm64`, `mac-x64`, `linux64`, `win64`) from `https://storage.googleapis.com/chrome-for-testing-public/{version}/{platform}/chrome-headless-shell-{platform}.zip`, with the version pinned in code and the SHA-256 of each platform's zip pinned in code. Download to a temp file, verify, extract into `data/browsers/chrome-headless-shell-{version}/`, move into place atomically, set the executable bit. Failure → `Failed to download browser: {reason}`. The TUI shows `Downloading browser (first run)…` with byte progress. Set `SCRAPER_NO_BROWSER_DOWNLOAD=1` to skip this step.
+
 ---
 
 ## 5. Search
@@ -491,7 +578,7 @@ Rebuilds search records from files already stored in `data/uploads/<ns>/`, witho
 
 Library: official **Kotlin MCP SDK** (`io.modelcontextprotocol:kotlin-sdk`). Server name `scraper`, version from build. Transport: stdio. Capabilities: `tools`, `logging`.
 
-Startup: build `Session` (data dir, store, embedder), start the MCP transport, then immediately call `embedder.warmUp()` in a background coroutine. The warm-up never delays the MCP `initialize` handshake or tools that don't embed (namespace tools, `discover_links`, `list_*`, `clear_index`, `delete_document`). Shutdown (stdin EOF / signal): cancel a running warm-up (a partial download is left as a temp file and discarded), close Lucene handles, close HTTP client.
+Startup: build `Session` (data dir, store, embedder, renderer), start the MCP transport, then immediately call `embedder.warmUp()` in a background coroutine. The warm-up never delays the MCP `initialize` handshake or tools that don't embed (namespace tools, `discover_links`, `list_*`, `clear_index`, `delete_document`). The browser is never started at startup; it starts on the first render (§4.15). Shutdown (stdin EOF / signal): cancel a running warm-up (a partial download is left as a temp file and discarded), stop the browser if running, close Lucene handles, close HTTP client.
 
 Tools that embed (`index_page`, `index_tree`, `upload_document`, `reindex_documents`, `search_docs`) wait up to **20 s** for the warm-up. If it is still running after that, the tool returns without doing any work:
 
@@ -510,7 +597,7 @@ Tools needing a namespace, when none is active, return `No namespace selected. C
 
 ### 6.2 Tool reference
 
-Input schemas are JSON Schema objects; all parameters listed without default are required.
+Input schemas are JSON Schema objects; all parameters listed without default are required, except those marked optional. `render` is declared as `{"type": "string", "enum": ["never", "auto", "always"]}`; omitted means the process default (§4.15). An invalid value returns `Invalid render mode '{value}'. Use never, auto or always.`
 
 | # | Tool | Parameters | Returns | Behavior |
 |---|---|---|---|---|
@@ -519,9 +606,9 @@ Input schemas are JSON Schema objects; all parameters listed without default are
 | 3 | `delete_namespace` | `name: string` | string | Delete index dir + uploads; clear active if it was active. → `Namespace '{name}' deleted.` / `Namespace '{name}' does not exist.` |
 | 4 | `list_namespaces` | — | `string[]` | Sorted names. |
 | 5 | `current_namespace` | — | string | Active name or `No namespace selected.` |
-| 6 | `index_page` | `url: string` | string | §4.10. |
-| 7 | `index_tree` | `url: string`, `max_depth: integer = 2`, `force: boolean = false` | string | §4.8. Each progress line sent as a logging notification (level `info`, logger `index_tree`). Returns summary. |
-| 8 | `discover_links` | `url: string`, `max_depth: integer = 2` | `string[]` | §4.9. No namespace required. |
+| 6 | `index_page` | `url: string`, `render: string` (optional, `never`/`auto`/`always`) | string | §4.10. |
+| 7 | `index_tree` | `url: string`, `max_depth: integer = 2`, `force: boolean = false`, `render: string` (optional) | string | §4.8. Each progress line sent as a logging notification (level `info`, logger `index_tree`). Returns summary. |
+| 8 | `discover_links` | `url: string`, `max_depth: integer = 2`, `render: string` (optional) | `string[]` | §4.9. No namespace required. |
 | 9 | `list_indexed_pages` | — | `{url, chunks, is_openapi}[]` | §3.3.7. Includes `file://` sources. |
 | 10 | `clear_index` | — | string | Delete all records; uploaded files kept. → `Deleted {n} documents from index.` / `Index already empty.` |
 | 11 | `upload_document` | `filename: string`, `content_b64: string` | string | Base64-decode (reject invalid: `Invalid base64 content`), save (§3.5), index (§4.11). |
@@ -541,9 +628,9 @@ Registered verbatim as each tool's `description` (shown to assistants):
 | `delete_namespace` | Delete a namespace and all its indexed data. |
 | `list_namespaces` | List all existing namespaces. |
 | `current_namespace` | Return the active namespace name, or a message if none is set. |
-| `index_page` | Fetch a documentation page and add it to the current namespace index. |
-| `index_tree` | Fetch a documentation site and recursively index all pages on the same domain. |
-| `discover_links` | Discover all pages reachable from a URL within max_depth hops on the same domain. |
+| `index_page` | Fetch a documentation page and add it to the current namespace index. Set render to auto or always for pages built with JavaScript. |
+| `index_tree` | Fetch a documentation site and recursively index all pages on the same domain. Set render to auto or always for sites built with JavaScript. |
+| `discover_links` | Discover all pages reachable from a URL within max_depth hops on the same domain. Set render to auto or always for sites built with JavaScript. |
 | `list_indexed_pages` | List all pages currently in the active namespace index. |
 | `clear_index` | Delete all documents from the active namespace index. |
 | `upload_document` | Upload a document to the current namespace and index it for search. content_b64 must be base64-encoded file content. |
@@ -712,9 +799,11 @@ Tabs: **Search** (default), **Index Page**, **Index Tree**, **Discover**. `←`/
 | Tool | Hint | Placeholder | Extra fields | Needs namespace |
 |---|---|---|---|---|
 | Search | Search passages in the indexed content | `Search…` | Results (1–50, default 5) | yes |
-| Index Page | Index a single documentation page | `https://docs.example.com/page` | — | yes |
-| Index Tree | Recursively index a full documentation site | `https://docs.example.com/` | Depth (1–10, default 2), Force `CheckBox` | yes |
-| Discover | Discover all reachable links on a domain | `https://docs.example.com/` | Depth (1–10, default 2) | no |
+| Index Page | Index a single documentation page | `https://docs.example.com/page` | JS | yes |
+| Index Tree | Recursively index a full documentation site | `https://docs.example.com/` | Depth (1–10, default 2), Force `CheckBox`, JS | yes |
+| Discover | Discover all reachable links on a domain | `https://docs.example.com/` | Depth (1–10, default 2), JS | no |
+
+**JS** is a `ComboBox` with `never` / `auto` / `always` (§4.15), initialized from the process default and shared by the three tools. While a render downloads the browser, the status bar shows `Downloading browser (first run)… {done}/{total} MB`.
 
 - Input is a single-line `TextBox`; placeholder drawn by a custom renderer when empty and unfocused. Numeric fields are `TextBox` with digit-only validation pattern and clamping.
 - `enter` submits; whitespace-only ignored; input cleared after submit.
@@ -791,14 +880,16 @@ Loaded at start (missing/corrupt → defaults, corrupt file renamed to `.bak`); 
 Implemented with **Clikt**.
 
 ```
-scraper [tui] [--namespace NAME] [--data-dir PATH] [--request-interval-ms N] [--emoji] [--no-state]
-scraper mcp [--data-dir PATH] [--request-interval-ms N]
+scraper [tui] [--namespace NAME] [--data-dir PATH] [--request-interval-ms N] [--render MODE] [--chrome PATH] [--emoji] [--no-state]
+scraper mcp [--data-dir PATH] [--request-interval-ms N] [--render MODE] [--chrome PATH]
 scraper --version
 ```
 
 - `--namespace` activates on start; unknown name → exit code 2 with the core error message.
 - `--data-dir` overrides the data directory (index, uploads, models, logs, state).
 - `--request-interval-ms` sets the per-origin minimum interval between requests (§4.1.2; default 1000, minimum 100).
+- `--render never|auto|always` sets the default render mode (§4.15; default `never`, env `SCRAPER_RENDER`).
+- `--chrome PATH` uses this browser executable for rendering (§4.15.1; env `SCRAPER_CHROME`).
 - `--emoji` enables emoji icons.
 - `--no-state` neither reads nor writes `tui_state.json`.
 
@@ -809,10 +900,10 @@ scraper --version
 | Area | Requirement |
 |---|---|
 | Responsiveness | GUI thread never blocked by core work; input handled within 100 ms during indexing. |
-| Startup | TUI usable within 2 s on a warm JVM; in the TUI the model loads lazily on first embed. The MCP server answers `initialize` without waiting for the model and warms it up in the background (§6). |
+| Startup | TUI usable within 2 s on a warm JVM; in the TUI the model loads lazily on first embed, and the browser starts lazily on first render. The MCP server answers `initialize` without waiting for the model and warms it up in the background (§6). |
 | Memory | Default JVM heap `-Xmx1g` set in launcher `DEFAULT_JVM_OPTS` (§10). |
 | Large namespaces | Pages tree handles 10,000+ sources via lazy expansion. |
-| Security | No network listener. Upload filenames sanitized. Only `http`/`https` fetched. The application never sends indexed content anywhere; its only outbound traffic is fetches of user-supplied URLs and the one-time model download. (An MCP client may forward search results to its own model provider.) |
+| Security | The application opens no network listener. While rendering is in use, the headless browser it starts listens for DevTools on a random port bound to `127.0.0.1` only, with a throwaway profile; rendering executes the site's JavaScript inside the browser sandbox. Upload filenames sanitized. Only `http`/`https` fetched. The application never sends indexed content anywhere; its only outbound traffic is fetches of user-supplied URLs (and, when rendering, the scripts and data those pages load), the one-time model download, and the one-time browser download if needed. (An MCP client may forward search results to its own model provider.) |
 | Logging | SLF4J + Logback to `data/logs/scraper.log`; never to stdout. |
 | Portability | macOS and Linux required; Windows best-effort (Lanterna on Windows needs a terminal with VT support). |
 | Runtime | JDK 25. |
@@ -835,7 +926,7 @@ Launcher `DEFAULT_JVM_OPTS` (set via `application.applicationDefaultJvmArgs`; al
 |---|---|
 | Coroutines | `org.jetbrains.kotlinx:kotlinx-coroutines-core` |
 | JSON | `org.jetbrains.kotlinx:kotlinx-serialization-json` |
-| HTTP | `io.ktor:ktor-client-core`, `ktor-client-cio` |
+| HTTP | `io.ktor:ktor-client-core`, `ktor-client-cio` (also the WebSocket client for the DevTools Protocol, §4.15) |
 | MCP | `io.modelcontextprotocol:kotlin-sdk` |
 | HTML parsing | `org.jsoup:jsoup` |
 | HTML → Markdown, Markdown parsing | `com.vladsch.flexmark:flexmark-html2md-converter`, `flexmark` (core parser for `MarkdownView`) |
@@ -851,7 +942,7 @@ Launcher `DEFAULT_JVM_OPTS` (set via `application.applicationDefaultJvmArgs`; al
 
 Test: JUnit 5 (`kotlin("test")` + `junit-jupiter`), `kotlinx-coroutines-test`, `io.mockk:mockk`, `io.ktor:ktor-client-mock`.
 
-Exact versions are pinned in the version catalog at implementation time (latest stable compatible with JDK 25).
+Exact versions are pinned in the version catalog at implementation time (latest stable compatible with JDK 25). Rendering adds no library: Playwright for Java was rejected because its driver bundle adds ~220 MB to the distribution and runs a Node.js process.
 
 Commands:
 
@@ -904,10 +995,14 @@ The project includes a `README.md` covering prerequisites (JDK 25), build, TUI u
 | Files | each extension, OpenAPI YAML/JSON uploads, `.doc` rejection, unsupported type, corrupt file, file removed on failure, filename traversal sanitized. |
 | Store | replaceSource removes stale chunks, hasSource, sources aggregation, recordsFor order, deleteAll, cross-process lock retry (two `FSDirectory` writers on one temp dir). |
 | Search | relevance conversion (§3.3.6), drops ≤ 0, `k` clamping, references order, error messages. |
+| Alternates | `link rel=alternate` used and stored under the page URL; `llms.txt` match (trailing `.md`, trailing `/`); `llms.txt` fetched once per origin; 404 / error → HTML path; blank or non-text alternate → HTML path; crawl links still from HTML; result suffix. |
+| Well-known specs | each probe path; YAML spec over HTTP; missing paths silent; skip/force; counts in summary. |
+| API viewers | Redoc tag and `Redoc.init`, RapiDoc, Scalar, Stoplight Elements spec URLs resolved and indexed. |
+| Rendering | with a fake `Renderer`: `never` / `auto` (thin vs. non-thin) / `always`; alternate wins over rendering; rendered links followed; render failure falls back; unavailable renderer → note in result and one `[failed]` line; invalid mode message. Request-interception rules as a pure function (type × origin × robots). Browser locator order (flag, env, installed, download) with fakes. Opt-in (`SCRAPER_IT=1`): real Chrome renders a local JS-only page (served from a test-only in-process server) and its text is indexed. |
 
 ### 11.3 MCP
 
-`McpServerTest` connects a client to the server over an in-memory/piped transport and calls all 15 tools, asserting input schemas, exact strings, JSON shapes, empty-list behavior with no namespace, and that `index_tree` emits one logging notification per progress line. Warm-up (with a fake embedder whose warm-up can be held open): `initialize` and `list_namespaces` respond while warm-up runs; `search_docs` waits and succeeds once warm-up finishes within 20 s; returns the still-downloading message after 20 s (virtual time); a failed warm-up returns the download error and the next call retries; `upload_document` stores nothing when the model isn't ready.
+`McpServerTest` connects a client to the server over an in-memory/piped transport and calls all 15 tools, asserting input schemas (including the `render` enum), exact strings, JSON shapes, empty-list behavior with no namespace, and that `index_tree` emits one logging notification per progress line. Warm-up (with a fake embedder whose warm-up can be held open): `initialize` and `list_namespaces` respond while warm-up runs; `search_docs` waits and succeeds once warm-up finishes within 20 s; returns the still-downloading message after 20 s (virtual time); a failed warm-up returns the download error and the next call retries; `upload_document` stores nothing when the model isn't ready.
 
 ### 11.4 TUI
 
@@ -918,6 +1013,7 @@ Lanterna `DefaultVirtualTerminal` (e.g. 120×40) drives the real GUI; tests feed
 - Switching namespace refreshes panes.
 - Delete namespace: `No` keeps it; `Yes` deletes it.
 - Each tool: Search renders scores and references; Index Page result string; Index Tree streams colored log lines and refreshes Pages; Discover count.
+- The JS selector's value is passed to Index Page / Index Tree / Discover.
 - `escape` cancels a running Index Tree → `⊘ cancelled`.
 - Upload dialog: pasted `.md` path indexes and lists it; unsupported file shows error.
 - After `C` (clear), documents show `not indexed`; `R` re-indexes them and the tag disappears; `r` re-indexes one.
