@@ -54,6 +54,12 @@ class HtmlAndLinksTest {
         assertTrue("https://docs.example.com/welcome" in Links.fromHtml(html, "https://docs.example.com/delete-race"))
     }
 
+    @Test fun `element ids are not appended to headings`() {
+        val md = HtmlToMarkdown.convert("<html><body><div id='root'><h2 id='install'>Install</h2><p>Run it.</p></div></body></html>", "https://d.com/")
+        assertTrue(md.contains("## Install"), md)
+        assertFalse(md.contains("{#"), md)
+    }
+
     @Test fun `wrapper named like a sidebar that holds the content is kept`() {
         val html = """<html><body><div class="layout-with-sidebar"><article><h1>Guide</h1><p>Body text.</p></article></div></body></html>"""
         val md = HtmlToMarkdown.convert(html, "https://docs.example.com/")

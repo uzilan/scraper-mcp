@@ -99,6 +99,22 @@ class TuiTest {
         }
     }
 
+    @Test fun `js selector value is passed to the indexing tools`() {
+        val t = withNs()
+        t.routes.html("https://d.com/app", "<html><body><div id='root'></div></body></html>")
+        t.renderer.pages = mapOf("https://d.com/app" to html("<h1>Rendered app</h1><p>" + "words ".repeat(60) + "</p>"))
+        TuiHarness(dir, t = t).use { h ->
+            h.selectToolAndSubmit(2, "https://d.com/app")
+            h.waitForText("No content extracted from https://d.com/app")
+            h.gui { jsBox.selectedIndex = 1 } // auto
+            h.selectToolAndSubmit(2, "https://d.com/app")
+            h.waitForText("Indexed 1 chunks from https://d.com/app (rendered)")
+            h.ch('4', alt = true)
+            h.waitForText(" JS ")
+            assertEquals(listOf("https://d.com/app"), t.renderer.calls.toList())
+        }
+    }
+
     @Test fun `escape cancels a running index tree`() {
         val t = withNs()
         val links = (1..30).joinToString("") { "<a href='/p$it'>p$it</a>" }

@@ -41,6 +41,13 @@ object Messages {
     fun deletedDocuments(n: Int) = "Deleted $n documents from index."
     fun reindexSummary(ok: Int, total: Int) = "Re-indexed $ok of $total documents."
 
+    fun invalidRenderMode(value: String) = "Invalid render mode '$value'. Use never, auto or always."
+    fun viaMarkdown(altUrl: String) = " (Markdown version: $altUrl)"
+    const val RENDERED = " (rendered)"
+    fun renderUnavailableNote(reason: String) = "\n  (JavaScript rendering unavailable: $reason)"
+    fun renderUnavailableLine(reason: String) = "[failed] JavaScript rendering unavailable: $reason"
+    fun browserDownloadFailed(reason: String?) = "Failed to download browser: $reason"
+
     fun modelDownloadFailed(reason: String?) = "Failed to download embedding model: $reason"
     fun modelDownloading(percent: Int, totalMb: Long) =
         "Search model is still downloading ($percent% of $totalMb MB). Try again in a moment."

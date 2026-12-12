@@ -171,11 +171,20 @@ class Fetcher(
 object ContentTypes {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun isOpenapi(page: FetchedPage): Boolean {
-        if (!page.contentType.contains("json", ignoreCase = true)) return false
-        val obj = runCatching { json.parseToJsonElement(page.bodyText) }.getOrNull() as? JsonObject ?: return false
-        return isOpenapiSpec(obj)
+    /** The OpenAPI spec in [page] (JSON, or YAML by content type / `.yaml` / `.yml` path), or null (§4.2). */
+    fun parseSpec(page: FetchedPage): JsonObject? {
+        val ct = page.contentType.lowercase()
+        val path = runCatching { URI(page.url).path }.getOrNull()?.lowercase().orEmpty()
+        val el = when {
+            "json" in ct -> runCatching { json.parseToJsonElement(page.bodyText) }.getOrNull()
+            "yaml" in ct || path.endsWith(".yaml") || path.endsWith(".yml") ->
+                runCatching { scraper.core.openapi.OpenApi.yamlToJson(page.bodyText) }.getOrNull()
+            else -> null
+        }
+        return (el as? JsonObject)?.takeIf { isOpenapiSpec(it) }
     }
+
+    fun isOpenapi(page: FetchedPage): Boolean = parseSpec(page) != null
 
     fun isOpenapiSpec(obj: JsonObject) = "paths" in obj && ("openapi" in obj || "swagger" in obj)
 

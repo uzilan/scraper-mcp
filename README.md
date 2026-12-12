@@ -31,7 +31,8 @@ Other useful commands:
 ```bash
 ./gradlew test --tests 'scraper.core.index.IndexerTest'
 ./gradlew run --args="tui --data-dir /tmp/scraper-dev"
-SCRAPER_IT=1 ./gradlew test --tests 'scraper.core.OnnxEmbedderIT'   # opt-in test with the real model
+SCRAPER_IT=1 ./gradlew test --tests '*IT'      # opt-in: real embedding model and real Chrome
+SCRAPER_IT=1 SCRAPER_IT_DOWNLOAD=1 ./gradlew test --tests 'scraper.core.ChromeRendererIT'   # also test the browser download
 ```
 
 ## Terminal UI
@@ -41,7 +42,7 @@ build/install/scraper/bin/scraper                     # same as `scraper tui`
 build/install/scraper/bin/scraper tui --namespace my-docs
 ```
 
-Options: `--namespace NAME`, `--data-dir PATH`, `--request-interval-ms N`, `--emoji`, `--no-state`.
+Options: `--namespace NAME`, `--data-dir PATH`, `--request-interval-ms N`, `--render never|auto|always`, `--chrome PATH`, `--emoji`, `--no-state`.
 
 The layout has a sidebar on the left (Namespaces, Documents, Indexed Pages), tools on the right
 (Search, Index Page, Index Tree, Discover) with a history of results under them, and a status bar
@@ -109,9 +110,17 @@ data/
 ├── index/<namespace>/       Lucene index + namespace.json
 ├── uploads/<namespace>/     uploaded files (kept by clear_index; use reindex_documents)
 ├── models/all-MiniLM-L6-v2/ model.onnx, tokenizer.json (override: SCRAPER_MODEL_DIR)
+├── browsers/                chrome-headless-shell, only if downloaded for rendering
 ├── logs/scraper.log         rolling log (1 MB × 3)
 └── tui_state.json           TUI preferences
 ```
+
+## Pages built with JavaScript
+
+The scraper reads pages as static HTML by default. Two things help with sites that build their content in the browser:
+
+- **Machine-readable versions, automatic.** If a site publishes an `llms.txt` that links a Markdown version of a page, or a page declares `<link rel="alternate" type="text/markdown">`, that Markdown is indexed instead of the HTML (results still link to the normal page). `index_tree` also checks well-known OpenAPI locations (`/openapi.json`, `/openapi.yaml`, `/swagger.json`, `/v3/api-docs`, `/swagger/v1/swagger.json`), and specs behind Swagger UI, Redoc, RapiDoc, Scalar and Stoplight Elements pages are indexed per endpoint.
+- **JavaScript rendering, opt-in.** Set the render mode to `auto` (render pages that come back nearly empty) or `always`: the `render` argument of `index_page` / `index_tree` / `discover_links`, the **JS** selector in the TUI, or `--render auto` / `SCRAPER_RENDER=auto` as the default. Rendering uses an installed Chrome, Chromium or Edge; without one it downloads `chrome-headless-shell` (~100 MB, once) into `data/browsers/`. Use `--chrome PATH` or `SCRAPER_CHROME` to pick a browser, and `SCRAPER_NO_BROWSER_DOWNLOAD=1` to forbid the download. Images, fonts and stylesheets are not loaded; scripts and data requests are checked against `robots.txt`.
 
 ## Crawling etiquette
 

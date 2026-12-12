@@ -1,7 +1,11 @@
 package scraper.core
 
 import scraper.core.embed.Embedder
+import scraper.core.fetch.Alternates
 import scraper.core.fetch.Fetcher
+import scraper.core.render.NoRenderer
+import scraper.core.render.RenderMode
+import scraper.core.render.Renderer
 import scraper.core.files.Documents
 import scraper.core.index.Indexer
 import scraper.core.search.Search
@@ -14,7 +18,12 @@ class Session(
     val store: VectorStore,
     val embedder: Embedder,
     val fetcher: Fetcher,
+    val renderer: Renderer = NoRenderer,
+    /** Render mode used when an operation does not pass one (§4.15). */
+    val defaultRender: RenderMode = RenderMode.NEVER,
 ) {
+    val alternates = Alternates(fetcher)
+
     @Volatile var namespace: String? = null
 
     val namespaces = Namespaces(this)
@@ -34,6 +43,7 @@ class Session(
     }
 
     fun close() {
+        quietly { renderer.close() }
         quietly { embedder.close() }
         quietly { store.close() }
         quietly { fetcher.close() }

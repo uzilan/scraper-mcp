@@ -104,12 +104,31 @@ class Routes {
     }
 }
 
-class TestSession(dataDir: Path, val routes: Routes = Routes(), inMemory: Boolean = true, intervalMs: Long = 100) {
+/** Renderer that returns canned HTML per URL and records calls. */
+class FakeRenderer(var pages: Map<String, String> = emptyMap(), var unavailable: String? = null) : scraper.core.render.Renderer {
+    val calls = CopyOnWriteArrayList<String>()
+    override val status: StateFlow<scraper.core.render.RendererStatus> = MutableStateFlow(scraper.core.render.RendererStatus.Ready)
+    override suspend fun render(url: String): scraper.core.render.RenderResult {
+        calls += url
+        unavailable?.let { return scraper.core.render.RenderResult.Unavailable(it) }
+        return pages[url]?.let { scraper.core.render.RenderResult.Html(it) }
+            ?: scraper.core.render.RenderResult.Failed("no canned page for $url")
+    }
+}
+
+class TestSession(
+    dataDir: Path,
+    val routes: Routes = Routes(),
+    inMemory: Boolean = true,
+    intervalMs: Long = 100,
+    val renderer: FakeRenderer = FakeRenderer(),
+    defaultRender: scraper.core.render.RenderMode = scraper.core.render.RenderMode.NEVER,
+) {
     val embedder = FakeEmbedder()
     val dirs = DataDirs(dataDir)
     val fetcher = Fetcher(routes.client(), RateLimiter(intervalMs))
     val store = LuceneVectorStore(dirs.index, inMemory = inMemory)
-    val session = Session(dirs, store, embedder, fetcher)
+    val session = Session(dirs, store, embedder, fetcher, renderer, defaultRender)
 
     fun withNamespace(name: String = "test-ns"): TestSession = apply { session.namespaces.create(name) }
 }

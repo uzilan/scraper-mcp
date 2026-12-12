@@ -6,6 +6,7 @@ data class DataDirs(val root: Path) {
     val index: Path = root.resolve("index")
     val uploads: Path = root.resolve("uploads")
     val logs: Path = root.resolve("logs")
+    val browsers: Path = root.resolve("browsers")
     val tuiState: Path = root.resolve("tui_state.json")
     val models: Path = System.getenv("SCRAPER_MODEL_DIR")?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
         ?: root.resolve("models").resolve("all-MiniLM-L6-v2")

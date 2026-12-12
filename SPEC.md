@@ -82,7 +82,7 @@ Single Gradle module, root package `scraper`.
 | `scraper.core.parse.Chunker` | Token-based chunking. |
 | `scraper.core.parse.Links` | HTML and Markdown link extraction. |
 | `scraper.core.openapi.*` | OpenAPI detection (JSON and YAML), API-viewer spec resolution (§4.6.3), well-known path discovery (§4.14), operation → document, schema → text. |
-| `scraper.core.render.Renderer` | Interface: `suspend fun render(url: String): String?` (rendered HTML or null) and `val status: StateFlow<RendererStatus>` (§4.15). |
+| `scraper.core.render.Renderer` | Interface: `suspend fun render(url: String): RenderResult` (`Html(html)` / `Failed(reason)` / `Unavailable(reason)`) and `val status: StateFlow<RendererStatus>` (Idle / Downloading(bytes, total) / Starting / Ready / Failed(reason)) (§4.15). |
 | `scraper.core.render.ChromeRenderer` | Headless Chrome over the Chrome DevTools Protocol (Ktor WebSocket client). |
 | `scraper.core.render.BrowserLocator` | Finds an installed Chrome/Chromium/Edge or downloads `chrome-headless-shell` (§4.15.1). |
 | `scraper.core.files.*` | File text extraction, upload storage, list/delete documents. |
@@ -550,7 +550,7 @@ In order:
 
 1. `--chrome PATH` (CLI) or env `SCRAPER_CHROME`: use that executable; error if it does not exist.
 2. An installed browser: on macOS `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`, `/Applications/Chromium.app/Contents/MacOS/Chromium`, `/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge`; on Linux, the first of `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, `microsoft-edge` on `PATH`; on Windows (best-effort), the standard Program Files locations.
-3. Download Chrome for Testing `chrome-headless-shell` for the platform (`mac-arm64`, `mac-x64`, `linux64`, `win64`) from `https://storage.googleapis.com/chrome-for-testing-public/{version}/{platform}/chrome-headless-shell-{platform}.zip`, with the version pinned in code and the SHA-256 of each platform's zip pinned in code. Download to a temp file, verify, extract into `data/browsers/chrome-headless-shell-{version}/`, move into place atomically, set the executable bit. Failure → `Failed to download browser: {reason}`. The TUI shows `Downloading browser (first run)…` with byte progress. Set `SCRAPER_NO_BROWSER_DOWNLOAD=1` to skip this step.
+3. Download Chrome for Testing `chrome-headless-shell` for the platform (`mac-arm64`, `mac-x64`, `linux64`, `linux-arm64`, `win64`) from `https://storage.googleapis.com/chrome-for-testing-public/{version}/{platform}/chrome-headless-shell-{platform}.zip`, with the version pinned in code and the SHA-256 of each platform's zip pinned in code. Download to a temp file, verify, extract into `data/browsers/chrome-headless-shell-{version}/`, move into place atomically, set the executable bit. Failure → `Failed to download browser: {reason}`. The TUI shows `Downloading browser (first run)…` with byte progress. Set `SCRAPER_NO_BROWSER_DOWNLOAD=1` to skip this step.
 
 ---
 
@@ -998,7 +998,7 @@ The project includes a `README.md` covering prerequisites (JDK 25), build, TUI u
 | Alternates | `link rel=alternate` used and stored under the page URL; `llms.txt` match (trailing `.md`, trailing `/`); `llms.txt` fetched once per origin; 404 / error → HTML path; blank or non-text alternate → HTML path; crawl links still from HTML; result suffix. |
 | Well-known specs | each probe path; YAML spec over HTTP; missing paths silent; skip/force; counts in summary. |
 | API viewers | Redoc tag and `Redoc.init`, RapiDoc, Scalar, Stoplight Elements spec URLs resolved and indexed. |
-| Rendering | with a fake `Renderer`: `never` / `auto` (thin vs. non-thin) / `always`; alternate wins over rendering; rendered links followed; render failure falls back; unavailable renderer → note in result and one `[failed]` line; invalid mode message. Request-interception rules as a pure function (type × origin × robots). Browser locator order (flag, env, installed, download) with fakes. Opt-in (`SCRAPER_IT=1`): real Chrome renders a local JS-only page (served from a test-only in-process server) and its text is indexed. |
+| Rendering | with a fake `Renderer`: `never` / `auto` (thin vs. non-thin) / `always`; alternate wins over rendering; rendered links followed; render failure falls back; unavailable renderer → note in result and one `[failed]` line; invalid mode message. Request-interception rules as a pure function (type × origin × robots). Browser locator order (flag, env, installed, download), checksum check and extraction with fakes. Opt-in (`SCRAPER_IT=1`): real Chrome renders a local JS-only page (served from a test-only in-process server), XHR data loads, stylesheets and images are blocked; with `SCRAPER_IT_DOWNLOAD=1` also downloads and runs `chrome-headless-shell`. |
 
 ### 11.3 MCP
 

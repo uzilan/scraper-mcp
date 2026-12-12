@@ -10,7 +10,13 @@ import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.versionOption
+import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.long
+import kotlinx.coroutines.flow.MutableStateFlow
+import scraper.core.render.BrowserLocator
+import scraper.core.render.ChromeRenderer
+import scraper.core.render.RenderMode
+import scraper.core.render.RendererStatus
 import kotlinx.coroutines.runBlocking
 import scraper.core.DataDirs
 import scraper.core.Session
@@ -27,6 +33,9 @@ import java.nio.file.Files
 class CommonOptions : OptionGroup() {
     val dataDir by option("--data-dir", help = "Data directory (index, uploads, models, logs, state)")
     val requestIntervalMs by option("--request-interval-ms", help = "Minimum ms between requests per origin (default 1000, min 100)").long()
+    val render by option("--render", help = "Default JavaScript rendering: never, auto or always (default never)")
+        .choice("never", "auto", "always")
+    val chrome by option("--chrome", help = "Browser executable used for rendering")
 }
 
 class TuiFlags : OptionGroup() {
@@ -35,10 +44,12 @@ class TuiFlags : OptionGroup() {
     val noState by option("--no-state", help = "Neither read nor write tui_state.json").flag()
 }
 
-fun buildSession(dirs: DataDirs, intervalMs: Long?): Session {
+fun buildSession(dirs: DataDirs, common: CommonOptions): Session {
     val store = LuceneVectorStore(dirs.index)
-    val fetcher = Fetcher(rateLimiter = RateLimiter.fromEnv(intervalMs))
-    return Session(dirs, store, OnnxMiniLmEmbedder(dirs.models), fetcher)
+    val fetcher = Fetcher(rateLimiter = RateLimiter.fromEnv(common.requestIntervalMs))
+    val renderStatus = MutableStateFlow<RendererStatus>(RendererStatus.Idle)
+    val renderer = ChromeRenderer(BrowserLocator(dirs.browsers, common.chrome, renderStatus), fetcher, renderStatus)
+    return Session(dirs, store, OnnxMiniLmEmbedder(dirs.models), fetcher, renderer, RenderMode.fromEnv(common.render))
 }
 
 private fun prepareLogging(dirs: DataDirs, mcp: Boolean) {
@@ -60,7 +71,7 @@ fun bridgeJulToSlf4j() {
 private fun runTui(common: CommonOptions, flags: TuiFlags) {
     val dirs = DataDirs.resolve(common.dataDir)
     prepareLogging(dirs, mcp = false)
-    val session = buildSession(dirs, common.requestIntervalMs)
+    val session = buildSession(dirs, common)
     val code = TuiApp(session, TuiOptions(flags.namespace, flags.emoji, flags.noState)).run()
     if (code != 0) throw ProgramResult(code)
 }
@@ -96,7 +107,7 @@ class Mcp : CliktCommand(name = "mcp") {
         System.setOut(PrintStream(System.err, true))
         val dirs = DataDirs.resolve(common.dataDir)
         prepareLogging(dirs, mcp = true)
-        val session = buildSession(dirs, common.requestIntervalMs)
+        val session = buildSession(dirs, common)
         Runtime.getRuntime().addShutdownHook(Thread { session.close() })
         runBlocking { runStdio(session, protocolOut) }
     }

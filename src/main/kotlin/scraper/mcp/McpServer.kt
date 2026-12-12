@@ -32,6 +32,7 @@ import scraper.core.Messages
 import scraper.core.Result
 import scraper.core.Session
 import scraper.core.embed.EmbedderStatus
+import scraper.core.render.RenderMode
 import scraper.core.embed.ModelUnavailableException
 import scraper.core.files.DocumentInfo
 import scraper.core.index.IndexedPage
@@ -56,6 +57,7 @@ class McpServer(
         data class Str(override val name: String, val required: Boolean = true) : Param
         data class IntP(override val name: String, val default: Int) : Param
         data class Bool(override val name: String, val default: Boolean) : Param
+        data class Choice(override val name: String, val values: List<String>) : Param
     }
 
     private fun schema(vararg params: Param) = ToolSchema(
@@ -65,6 +67,10 @@ class McpServer(
                     is Param.Str -> put("type", "string")
                     is Param.IntP -> { put("type", "integer"); put("default", p.default) }
                     is Param.Bool -> { put("type", "boolean"); put("default", p.default) }
+                    is Param.Choice -> {
+                        put("type", "string")
+                        put("enum", kotlinx.serialization.json.JsonArray(p.values.map { JsonPrimitive(it) }))
+                    }
                 }
             }
         },
@@ -77,6 +83,9 @@ class McpServer(
         fun int(name: String, default: Int): Int = (obj?.get(name) as? JsonPrimitive)?.let {
             it.intOrNull ?: it.contentOrNull?.toDoubleOrNull()?.toInt()
         } ?: default
+        /** Optional render mode; null means the session default. Invalid values raise UserError. */
+        fun render(): RenderMode? = opt("render")?.let { RenderMode.parseOrThrow(it) }
+
         fun bool(name: String, default: Boolean): Boolean =
             (obj?.get(name) as? JsonPrimitive)?.let { it.booleanOrNull ?: it.contentOrNull?.toBooleanStrictOrNull() } ?: default
     }
@@ -135,6 +144,8 @@ class McpServer(
                 throw e
             } catch (e: ModelUnavailableException) {
                 text(Messages.modelDownloadFailed(e.reason))
+            } catch (e: scraper.core.UserError) {
+                text(e.message ?: "")
             } catch (e: BadArgument) {
                 CallToolResult(content = listOf(TextContent(e.message ?: "")), isError = true)
             } catch (e: Exception) {
@@ -163,17 +174,22 @@ class McpServer(
             tool("delete_namespace", Param.Str("name")) { stringResult(ns.delete(it.str("name"))) }
             tool("list_namespaces") { jsonResult(ListSerializer(String.serializer()), ns.list()) }
             tool("current_namespace") { text(ns.current()) }
-            tool("index_page", Param.Str("url"), embeds = true) { stringResult(idx.indexPage(it.str("url"))) }
-            tool("index_tree", Param.Str("url"), Param.IntP("max_depth", 2), Param.Bool("force", false), embeds = true) { a ->
-                val r = idx.indexTree(a.str("url"), a.int("max_depth", 2), a.bool("force", false)) { line ->
+            tool("index_page", Param.Str("url"), RENDER, embeds = true) { a ->
+                val mode = a.render() ?: session.defaultRender
+                stringResult(idx.indexPage(a.str("url"), mode))
+            }
+            tool("index_tree", Param.Str("url"), Param.IntP("max_depth", 2), Param.Bool("force", false), RENDER, embeds = true) { a ->
+                val mode = a.render() ?: session.defaultRender
+                val r = idx.indexTree(a.str("url"), a.int("max_depth", 2), a.bool("force", false), mode) { line ->
                     sendLoggingMessage(
                         LoggingMessageNotification(LoggingMessageNotificationParams(LoggingLevel.Info, JsonPrimitive(line), "index_tree")),
                     )
                 }
                 stringResult(r)
             }
-            tool("discover_links", Param.Str("url"), Param.IntP("max_depth", 2)) { a ->
-                jsonResult(ListSerializer(String.serializer()), idx.discoverLinks(a.str("url"), a.int("max_depth", 2)))
+            tool("discover_links", Param.Str("url"), Param.IntP("max_depth", 2), RENDER) { a ->
+                val mode = a.render() ?: session.defaultRender
+                jsonResult(ListSerializer(String.serializer()), idx.discoverLinks(a.str("url"), a.int("max_depth", 2), mode))
             }
             tool("list_indexed_pages") { jsonResult(ListSerializer(IndexedPage.serializer()), idx.listIndexedPages()) }
             tool("clear_index") { stringResult(idx.clearIndex()) }
@@ -199,15 +215,16 @@ class McpServer(
     }
 
     companion object {
+        private val RENDER = Param.Choice("render", RenderMode.entries.map { it.id })
         val DESCRIPTIONS = linkedMapOf(
             "create_namespace" to "Create a new namespace and switch to it immediately.",
             "use_namespace" to "Set the active namespace for this session.",
             "delete_namespace" to "Delete a namespace and all its indexed data.",
             "list_namespaces" to "List all existing namespaces.",
             "current_namespace" to "Return the active namespace name, or a message if none is set.",
-            "index_page" to "Fetch a documentation page and add it to the current namespace index.",
-            "index_tree" to "Fetch a documentation site and recursively index all pages on the same domain.",
-            "discover_links" to "Discover all pages reachable from a URL within max_depth hops on the same domain.",
+            "index_page" to "Fetch a documentation page and add it to the current namespace index. Set render to auto or always for pages built with JavaScript.",
+            "index_tree" to "Fetch a documentation site and recursively index all pages on the same domain. Set render to auto or always for sites built with JavaScript.",
+            "discover_links" to "Discover all pages reachable from a URL within max_depth hops on the same domain. Set render to auto or always for sites built with JavaScript.",
             "list_indexed_pages" to "List all pages currently in the active namespace index.",
             "clear_index" to "Delete all documents from the active namespace index.",
             "upload_document" to "Upload a document to the current namespace and index it for search. content_b64 must be base64-encoded file content.",

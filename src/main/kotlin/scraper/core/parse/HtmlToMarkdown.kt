@@ -12,6 +12,8 @@ object HtmlToMarkdown {
             set(FlexmarkHtmlConverter.SETEXT_HEADINGS, false)
             set(FlexmarkHtmlConverter.OUTPUT_UNKNOWN_TAGS, false)
             set(FlexmarkHtmlConverter.EXTRACT_AUTO_LINKS, true)
+            // Element ids would otherwise be appended to headings as `{#id}`.
+            set(FlexmarkHtmlConverter.OUTPUT_ATTRIBUTES_ID, false)
         },
     ).build()
 
@@ -37,10 +39,22 @@ object HtmlToMarkdown {
         return named && el.selectFirst("main, article, [role=main], h1") == null
     }
 
-    fun convert(html: String, baseUrl: String): String {
+    /** Parses [html] and removes page chrome (§4.3 step 2). */
+    fun clean(html: String, baseUrl: String): org.jsoup.nodes.Document {
         val doc = Jsoup.parse(html, baseUrl)
         doc.select(CHROME_SELECTOR).remove()
         doc.body().select("[class], [id]").filter(::isChrome).forEach { it.remove() }
+        return doc
+    }
+
+    /** True if the page's visible text, after chrome removal, has fewer than 200 non-whitespace chars (§4.15). */
+    fun isThin(html: String, baseUrl: String): Boolean =
+        clean(html, baseUrl).body().text().count { !it.isWhitespace() } < THIN_CHARS
+
+    const val THIN_CHARS = 200
+
+    fun convert(html: String, baseUrl: String): String {
+        val doc = clean(html, baseUrl)
         // Make links absolute so the Markdown keeps usable URLs.
         doc.select("a[href]").forEach { it.attr("href", it.absUrl("href").ifEmpty { it.attr("href") }) }
         return converter.convert(doc.body().outerHtml()).trim()

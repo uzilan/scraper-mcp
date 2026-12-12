@@ -3,7 +3,6 @@ package scraper.core.index
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -14,6 +13,9 @@ import scraper.core.catching
 import scraper.core.fetch.ContentTypes
 import scraper.core.fetch.FetchResult
 import scraper.core.fetch.FetchedPage
+import scraper.core.fetch.Fetcher
+import scraper.core.render.RenderMode
+import scraper.core.render.RenderResult
 import scraper.core.openapi.OpenApi
 import scraper.core.openapi.SwaggerUi
 import scraper.core.parse.Chunker
@@ -36,12 +38,19 @@ data class IndexOutcome(
     val specs: List<Pair<String, Int>> = emptyList(),
     val links: List<String> = emptyList(),
     val leafLinks: List<String> = emptyList(),
+    /** Markdown alternate the records came from (§4.13). */
+    val alternate: String? = null,
+    val rendered: Boolean = false,
+    /** Set when rendering was requested but no browser could be started. */
+    val renderUnavailable: String? = null,
 )
+
+/** The HTML to use for a page after the render decision (§4.15). */
+private data class PageHtml(val html: String, val rendered: Boolean, val unavailable: String?)
 
 class Indexer(private val session: Session) {
     private val store get() = session.store
     private val fetcher get() = session.fetcher
-    private val json = Json { ignoreUnknownKeys = true }
 
     // ---------- record building ----------
 
@@ -61,10 +70,36 @@ class Indexer(private val session: Session) {
         }
     }
 
-    /** Indexes a fetched page under [url] (§4.2–4.6). */
-    suspend fun indexResponse(writer: Writer, url: String, page: FetchedPage): IndexOutcome {
-        if (ContentTypes.isOpenapi(page)) {
-            val spec = json.parseToJsonElement(page.bodyText) as JsonObject
+    // ---------- rendering ----------
+
+    private suspend fun htmlFor(page: FetchedPage, mode: RenderMode): PageHtml {
+        val wanted = when (mode) {
+            RenderMode.NEVER -> false
+            RenderMode.AUTO -> HtmlToMarkdown.isThin(page.bodyText, page.url)
+            RenderMode.ALWAYS -> true
+        }
+        if (!wanted) return PageHtml(page.bodyText, false, null)
+        return when (val r = session.renderer.render(page.url)) {
+            is RenderResult.Html -> PageHtml(r.html, true, null)
+            is RenderResult.Failed -> {
+                log.warn { "rendering ${page.url} failed, using static HTML: ${r.reason}" }
+                PageHtml(page.bodyText, false, null)
+            }
+            is RenderResult.Unavailable -> PageHtml(page.bodyText, false, r.reason)
+        }
+    }
+
+    /** Fetches the Markdown alternate of an HTML page; null if there is none or it is unusable (§4.13). */
+    private suspend fun alternateText(page: FetchedPage, requestedUrl: String): Pair<String, String>? {
+        val altUrl = session.alternates.find(page, requestedUrl) ?: return null
+        val r = fetcher.fetch(altUrl) as? FetchResult.Ok ?: return null
+        if (!ContentTypes.isPlainText(r.page) || r.page.bodyText.isBlank()) return null
+        return altUrl to r.page.bodyText
+    }
+
+    /** Indexes a fetched page under [url] (§4.2–4.6, §4.13, §4.15). */
+    suspend fun indexResponse(writer: Writer, url: String, page: FetchedPage, mode: RenderMode = session.defaultRender): IndexOutcome {
+        ContentTypes.parseSpec(page)?.let { spec ->
             val records = specRecords(url, spec)
             val ok = writer.replaceSource(url, records)
             return IndexOutcome(ok, isOpenapi = true, count = records.size)
@@ -75,49 +110,57 @@ class Indexer(private val session: Session) {
             return IndexOutcome(ok, false, records.size, leafLinks = Links.fromMarkdown(page.bodyText))
         }
         // Anything else (incl. non-OpenAPI JSON) goes through the HTML branch (§4.2).
+        val alternate = alternateText(page, url)
+        val ph = if (alternate == null) htmlFor(page, mode) else PageHtml(page.bodyText, false, null)
         val specs = mutableListOf<Pair<String, Int>>()
-        for (link in SwaggerUi.findLinks(page.bodyText, page.url)) {
-            for (specUrl in SwaggerUi.resolveSpecUrls(fetcher, link)) {
-                val r = fetcher.fetch(specUrl) as? FetchResult.Ok ?: continue
-                if (!ContentTypes.isOpenapi(r.page)) continue
-                val spec = json.parseToJsonElement(r.page.bodyText) as JsonObject
-                val recs = specRecords(specUrl, spec)
-                if (writer.replaceSource(specUrl, recs)) specs += specUrl to recs.size
-            }
+        for (specUrl in SwaggerUi.specUrls(fetcher, ph.html, page.url)) {
+            val r = fetcher.fetch(specUrl) as? FetchResult.Ok ?: continue
+            val spec = ContentTypes.parseSpec(r.page) ?: continue
+            val recs = specRecords(specUrl, spec)
+            if (writer.replaceSource(specUrl, recs)) specs += specUrl to recs.size
         }
-        val markdown = HtmlToMarkdown.convert(page.bodyText, page.url)
-        val records = textRecords(url, markdown)
+        val text = alternate?.second ?: HtmlToMarkdown.convert(ph.html, page.url)
+        val records = textRecords(url, text)
         val ok = writer.replaceSource(url, records)
-        return IndexOutcome(ok, false, records.size, specs, links = Links.fromHtml(page.bodyText, page.url))
+        return IndexOutcome(
+            ok, false, records.size, specs, links = Links.fromHtml(ph.html, page.url),
+            alternate = alternate?.first, rendered = ph.rendered, renderUnavailable = ph.unavailable,
+        )
     }
 
-    private fun linksOf(page: FetchedPage): Pair<List<String>, List<String>> = when {
-        ContentTypes.isOpenapi(page) -> emptyList<String>() to emptyList()
-        ContentTypes.isPlainText(page) -> emptyList<String>() to Links.fromMarkdown(page.bodyText)
-        else -> Links.fromHtml(page.bodyText, page.url) to emptyList()
+    /** Links of a page for crawling; HTML pages are rendered per [mode]. Third value: render-unavailable reason. */
+    private suspend fun linksOf(page: FetchedPage, mode: RenderMode): Triple<List<String>, List<String>, String?> = when {
+        ContentTypes.isOpenapi(page) -> Triple(emptyList(), emptyList(), null)
+        ContentTypes.isPlainText(page) -> Triple(emptyList(), Links.fromMarkdown(page.bodyText), null)
+        else -> htmlFor(page, mode).let { Triple(Links.fromHtml(it.html, page.url), emptyList(), it.unavailable) }
     }
 
     // ---------- operations ----------
 
-    suspend fun indexPage(url: String): Result<String> = catching {
+    suspend fun indexPage(url: String, render: RenderMode = session.defaultRender): Result<String> = catching {
         val ns = session.requireNamespace()
         val page = when (val r = fetcher.fetch(url)) {
             is FetchResult.Ok -> r.page
             FetchResult.Blocked -> return Result.Err(Messages.blockedByRobots(url))
             FetchResult.Failed -> return Result.Err(Messages.failedToFetch(url))
         }
-        val outcome = store.writeSession(ns) { indexResponse(it, url, page) }
-        if (!outcome.ok && outcome.specs.isEmpty()) return Result.Err(Messages.noContent(url))
+        val outcome = store.writeSession(ns) { indexResponse(it, url, page, render) }
+        if (!outcome.ok && outcome.specs.isEmpty()) {
+            return Result.Err(Messages.noContent(url) + (outcome.renderUnavailable?.let { Messages.renderUnavailableNote(it) } ?: ""))
+        }
         buildString {
             if (outcome.ok) {
                 append(
                     if (outcome.isOpenapi) Messages.indexedOperations(outcome.count, url)
                     else Messages.indexedChunks(outcome.count, url),
                 )
+                outcome.alternate?.let { append(Messages.viaMarkdown(it)) }
+                if (outcome.rendered) append(Messages.RENDERED)
             } else {
                 append(Messages.noContent(url))
             }
             for ((specUrl, n) in outcome.specs) append(Messages.specOperations(n, specUrl))
+            outcome.renderUnavailable?.let { append(Messages.renderUnavailableNote(it)) }
         }
     }
 
@@ -125,6 +168,7 @@ class Indexer(private val session: Session) {
         url: String,
         maxDepth: Int = 2,
         force: Boolean = false,
+        render: RenderMode = session.defaultRender,
         onProgress: suspend (String) -> Unit = {},
     ): Result<String> = catching {
         val ns = session.requireNamespace()
@@ -132,13 +176,43 @@ class Indexer(private val session: Session) {
         val leaves = HashSet<String>()
         val queue = ArrayDeque<Pair<String, Int>>().apply { add(url to 0) }
         var indexed = 0; var skipped = 0; var failed = 0; var blocked = 0
+        var unavailableReported = false
 
         fun enqueue(links: List<String>, leafLinks: List<String>, d: Int) {
             for (l in links) if (l !in visited) queue.add(l to d + 1)
             for (l in leafLinks) if (l !in visited) { leaves += l; queue.add(l to d + 1) }
         }
 
+        suspend fun noteUnavailable(reason: String?) {
+            if (reason != null && !unavailableReported) {
+                unavailableReported = true
+                onProgress(Messages.renderUnavailableLine(reason))
+            }
+        }
+
         store.writeSession(ns) { writer ->
+            // Well-known OpenAPI paths on the start origin (§4.14).
+            Fetcher.parse(url)?.let { Fetcher.originOf(it) }?.let { origin ->
+                for (path in SwaggerUi.WELL_KNOWN_PATHS) {
+                    currentCoroutineContext().ensureActive()
+                    val specUrl = origin + path
+                    if (specUrl == url || !visited.add(specUrl)) continue // the start URL is crawled below
+                    if (!force && store.hasSource(ns, specUrl)) {
+                        skipped++; onProgress(Messages.PREFIX_SKIPPED + specUrl); continue
+                    }
+                    val r = fetcher.fetch(specUrl) as? FetchResult.Ok ?: continue
+                    val spec = ContentTypes.parseSpec(r.page) ?: continue
+                    val ok = try {
+                        writer.replaceSource(specUrl, specRecords(specUrl, spec))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        log.warn(e) { "indexing $specUrl failed" }
+                        false
+                    }
+                    if (ok) { indexed++; onProgress(Messages.PREFIX_INDEXED + specUrl) }
+                }
+            }
             while (queue.isNotEmpty()) {
                 currentCoroutineContext().ensureActive()
                 val (u, d) = queue.removeFirst()
@@ -147,7 +221,11 @@ class Indexer(private val session: Session) {
                 if (!force && store.hasSource(ns, u)) {
                     skipped++; onProgress(Messages.PREFIX_SKIPPED + u)
                     if (!isLeaf && d < maxDepth) {
-                        (fetcher.fetch(u) as? FetchResult.Ok)?.let { val (l, lf) = linksOf(it.page); enqueue(l, lf, d) }
+                        (fetcher.fetch(u) as? FetchResult.Ok)?.let {
+                            val (l, lf, unavailable) = linksOf(it.page, render)
+                            noteUnavailable(unavailable)
+                            enqueue(l, lf, d)
+                        }
                     }
                     continue
                 }
@@ -157,13 +235,14 @@ class Indexer(private val session: Session) {
                     FetchResult.Failed -> { failed++; onProgress(Messages.PREFIX_FAILED + u); continue }
                 }
                 val result = try {
-                    indexResponse(writer, u, page)
+                    indexResponse(writer, u, page, render)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     log.warn(e) { "indexing $u failed" }
                     failed++; onProgress(Messages.PREFIX_FAILED + u); continue
                 }
+                noteUnavailable(result.renderUnavailable)
                 if (result.ok) { indexed++; onProgress(Messages.PREFIX_INDEXED + u) }
                 if (!isLeaf && d < maxDepth && !result.isOpenapi) enqueue(result.links, result.leafLinks, d)
             }
@@ -171,7 +250,12 @@ class Indexer(private val session: Session) {
         Messages.treeSummary(indexed, skipped, failed, blocked, url)
     }
 
-    suspend fun discoverLinks(url: String, maxDepth: Int = 2, onProgress: suspend (String) -> Unit = {}): List<String> {
+    suspend fun discoverLinks(
+        url: String,
+        maxDepth: Int = 2,
+        render: RenderMode = session.defaultRender,
+        onProgress: suspend (String) -> Unit = {},
+    ): List<String> {
         val visited = HashSet<String>()
         val leaves = HashSet<String>()
         val result = mutableListOf<String>()
@@ -185,7 +269,7 @@ class Indexer(private val session: Session) {
             onProgress(u)
             if (u in leaves || d >= maxDepth) continue
             val page = (fetcher.fetch(u) as? FetchResult.Ok)?.page ?: continue
-            val (links, leafLinks) = linksOf(page)
+            val (links, leafLinks) = linksOf(page, render)
             for (l in links) if (l !in visited) queue.add(l to d + 1)
             for (l in leafLinks) if (l !in visited) { leaves += l; queue.add(l to d + 1) }
         }

@@ -65,7 +65,10 @@ tasks.named<JavaExec>("run") {
 tasks.test {
     useJUnitPlatform()
     jvmArgs(jvmFlags)
-    environment("SCRAPER_IT", System.getenv("SCRAPER_IT") ?: "")
+    // Opt-in integration tests; a provider so a changed value is not hidden by the configuration cache.
+    val it = providers.environmentVariable("SCRAPER_IT").orElse("")
+    inputs.property("scraperIt", it)
+    doFirst { environment("SCRAPER_IT", it.get()) }
 }
 
 val generateVersion by tasks.registering {

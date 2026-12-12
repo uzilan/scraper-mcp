@@ -142,6 +142,24 @@ class McpServerTest {
         assertEquals("No documents to re-index.", call("reindex_documents").text())
     }
 
+    @Test fun `render argument schema, validation and use`() = runBlocking {
+        connect()
+        val tools = client.listTools().tools.associateBy { it.name }
+        for (n in listOf("index_page", "index_tree", "discover_links")) {
+            val prop = tools.getValue(n).inputSchema.properties!!["render"]!!.jsonObject
+            assertEquals("string", prop["type"]!!.jsonPrimitive.content)
+            assertEquals(listOf("never", "auto", "always"), prop["enum"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertTrue("render" !in tools.getValue(n).inputSchema.required.orEmpty())
+        }
+        call("create_namespace", mapOf("name" to "docs"))
+        assertEquals("Invalid render mode 'sometimes'. Use never, auto or always.",
+            call("index_page", mapOf("url" to "https://d.com/app", "render" to "sometimes")).text())
+        t.routes.html("https://d.com/app", "<html><body><div id='root'></div></body></html>")
+        t.renderer.pages = mapOf("https://d.com/app" to "<html><body><h1>Rendered app</h1><p>" + "text ".repeat(60) + "</p></body></html>")
+        assertEquals("No content extracted from https://d.com/app", call("index_page", mapOf("url" to "https://d.com/app")).text())
+        assertEquals("Indexed 1 chunks from https://d.com/app (rendered)", call("index_page", mapOf("url" to "https://d.com/app", "render" to "auto")).text())
+    }
+
     @Test fun `missing argument is an error result`() = runBlocking {
         connect()
         val r = call("create_namespace")

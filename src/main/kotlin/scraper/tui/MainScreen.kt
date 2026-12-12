@@ -4,6 +4,7 @@ import com.googlecode.lanterna.TerminalSize
 import com.googlecode.lanterna.gui2.BasicWindow
 import com.googlecode.lanterna.gui2.BorderLayout
 import com.googlecode.lanterna.gui2.CheckBox
+import com.googlecode.lanterna.gui2.ComboBox
 import com.googlecode.lanterna.gui2.Direction
 import com.googlecode.lanterna.gui2.Label
 import com.googlecode.lanterna.gui2.LinearLayout
@@ -30,6 +31,8 @@ import scraper.core.Session
 import scraper.core.embed.EmbedderStatus
 import scraper.core.files.DocumentInfo
 import scraper.core.index.IndexedPage
+import scraper.core.render.RenderMode
+import scraper.core.render.RendererStatus
 import scraper.tui.components.EntryKind
 import scraper.tui.components.EntryState
 import scraper.tui.components.HistoryEntry
@@ -109,6 +112,11 @@ class MainScreen(
     private val resultsField = InputBox(pal, 4).apply { digitsOnly = true; text = "5" }
     private val depthField = InputBox(pal, 4).apply { digitsOnly = true; text = "2" }
     private val forceBox = CheckBox("Force")
+    /** JavaScript rendering mode shared by Index Page, Index Tree and Discover (§4.15). */
+    val jsBox = ComboBox(RenderMode.entries.map { it.id }).apply {
+        selectedIndex = RenderMode.entries.indexOf(session.defaultRender)
+    }
+    private val renderMode: RenderMode get() = RenderMode.entries[jsBox.selectedIndex.coerceAtLeast(0)]
     private val fieldsPanel = Panel(LinearLayout(Direction.HORIZONTAL))
     private val inputRow = Panel(LinearLayout(Direction.HORIZONTAL))
     private val message = LinesView(pal, fixedRows = 1)
@@ -137,6 +145,9 @@ class MainScreen(
         }
         scope.launch {
             session.embedder.status.collect { scope.launch(guiDispatcher) { status.invalidate() } }
+        }
+        scope.launch {
+            session.renderer.status.collect { scope.launch(guiDispatcher) { status.invalidate() } }
         }
     }
 
@@ -239,12 +250,18 @@ class MainScreen(
             Tool.INDEX_TREE -> {
                 fieldsPanel.addComponent(Label(" Depth ")); fieldsPanel.addComponent(depthField)
                 fieldsPanel.addComponent(Label(" ")); fieldsPanel.addComponent(forceBox)
+                addJsField()
             }
-            Tool.DISCOVER -> { fieldsPanel.addComponent(Label(" Depth ")); fieldsPanel.addComponent(depthField) }
-            Tool.INDEX_PAGE -> {}
+            Tool.DISCOVER -> { fieldsPanel.addComponent(Label(" Depth ")); fieldsPanel.addComponent(depthField); addJsField() }
+            Tool.INDEX_PAGE -> addJsField()
         }
         updateMessage()
         input.invalidate()
+    }
+
+    private fun addJsField() {
+        fieldsPanel.addComponent(Label(" JS "))
+        fieldsPanel.addComponent(jsBox)
     }
 
     private fun updateMessage(error: String? = null) {
@@ -277,6 +294,11 @@ class MainScreen(
         val f = flash
         val activity: List<Seg> = when {
             f != null -> listOf(Seg(" ${f.first}", fg = if (f.second) p.error else p.ok))
+            session.renderer.status.value is RendererStatus.Downloading -> {
+                val d = session.renderer.status.value as RendererStatus.Downloading
+                listOf(Seg(" ${Spinner.frame()} Downloading browser (first run)… ${d.bytes / 1_000_000}/${maxOf(0, d.total) / 1_000_000} MB", fg = p.warn))
+            }
+            session.renderer.status.value is RendererStatus.Starting -> listOf(Seg(" ${Spinner.frame()} Starting browser…", fg = p.warn))
             operationName != null -> listOf(Seg(" ${Spinner.frame()} ", fg = p.accent), Seg("$operationName (esc cancels)"))
             else -> when (val s = session.embedder.status.value) {
                 is EmbedderStatus.Downloading -> listOf(Seg(" Downloading search model (first run)… ${s.bytes / 1_000_000}/${s.total / 1_000_000} MB", fg = p.warn))
@@ -733,6 +755,7 @@ class MainScreen(
         addInputHistory(t, q)
         input.text = ""
         val depth = (depthField.text.toIntOrNull() ?: 2).coerceIn(1, 10).also { depthField.text = it.toString() }
+        val mode = renderMode
         when (t) {
             Tool.SEARCH -> {
                 val n = (resultsField.text.toIntOrNull() ?: 5).coerceIn(1, 50).also { resultsField.text = it.toString() }
@@ -747,7 +770,7 @@ class MainScreen(
             Tool.INDEX_PAGE -> {
                 val e = HistoryEntry(EntryKind.INDEX_PAGE, q)
                 runOperation("Index Page", e, refreshAfter = true) {
-                    val r = session.indexer.indexPage(q)
+                    val r = session.indexer.indexPage(q, mode)
                     when (r) {
                         is Result.Ok -> { e.resultText = r.value }
                         is Result.Err -> { e.resultText = r.message; e.resultIsError = true }
@@ -759,7 +782,7 @@ class MainScreen(
                 val force = forceBox.isChecked
                 val e = HistoryEntry(EntryKind.INDEX_TREE, q, depth)
                 runOperation("Index Tree", e, refreshAfter = true) {
-                    val r = session.indexer.indexTree(q, depth, force) { line -> e.progress(line); requestRedraw() }
+                    val r = session.indexer.indexTree(q, depth, force, mode) { line -> e.progress(line); requestRedraw() }
                     when (r) {
                         is Result.Ok -> e.resultText = r.value
                         is Result.Err -> { e.resultText = r.message; e.resultIsError = true }
@@ -770,7 +793,7 @@ class MainScreen(
             Tool.DISCOVER -> {
                 val e = HistoryEntry(EntryKind.DISCOVER, q, depth)
                 runOperation("Discover", e) {
-                    session.indexer.discoverLinks(q, depth) { e.links += it; requestRedraw() }
+                    session.indexer.discoverLinks(q, depth, mode) { e.links += it; requestRedraw() }
                     e.state = EntryState.DONE
                 }
             }
