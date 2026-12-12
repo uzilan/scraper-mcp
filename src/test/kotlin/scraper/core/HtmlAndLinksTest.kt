@@ -29,6 +29,37 @@ class HtmlAndLinksTest {
         for (gone in listOf("HEADER TEXT", "NAV TEXT", "FOOTER TEXT", "alert", "p{}")) assertFalse(md.contains(gone), gone)
     }
 
+    @Test fun `div-based sidebars, asides and buttons are dropped`() {
+        val html = """
+            <html><body class="g-body has-sidebar">
+              <div class="g-sidebar flex flex-col"><ul class="g-sidebar-item-list">
+                <li><a href="/welcome">Welcome</a></li><li><a href="/changelog">Changelog</a></li>
+              </ul></div>
+              <div class="_sidebarTreeWrapper_34w54_46"><a href="/x">Tree link</a></div>
+              <div id="toc"><a href="#a">On this page</a></div>
+              <div class="breadcrumbs">Home / API</div>
+              <aside>Related pages</aside>
+              <div role="navigation">Role nav</div>
+              <button>Copy Page</button>
+              <div class="content"><h1>Delete Race</h1><p>Deletes a race.</p></div>
+            </body></html>
+        """
+        val md = HtmlToMarkdown.convert(html, "https://docs.example.com/delete-race")
+        assertTrue(md.contains("# Delete Race"))
+        assertTrue(md.contains("Deletes a race."))
+        for (gone in listOf("Welcome", "Changelog", "Tree link", "On this page", "Home / API", "Related pages", "Role nav", "Copy Page")) {
+            assertFalse(md.contains(gone), gone)
+        }
+        // links are still extracted from the full page for crawling
+        assertTrue("https://docs.example.com/welcome" in Links.fromHtml(html, "https://docs.example.com/delete-race"))
+    }
+
+    @Test fun `wrapper named like a sidebar that holds the content is kept`() {
+        val html = """<html><body><div class="layout-with-sidebar"><article><h1>Guide</h1><p>Body text.</p></article></div></body></html>"""
+        val md = HtmlToMarkdown.convert(html, "https://docs.example.com/")
+        assertTrue(md.contains("Body text."))
+    }
+
     @Test fun `html links same host fragment stripped deduped`() {
         val html = """
             <a href="/a#x">a</a><a href="/a">a2</a><a href="https://other.com/b">o</a>

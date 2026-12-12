@@ -3,6 +3,7 @@ package scraper.core.parse
 import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter
 import com.vladsch.flexmark.util.data.MutableDataSet
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 
 /** HTML cleanup → Markdown (§4.3). */
 object HtmlToMarkdown {
@@ -14,9 +15,32 @@ object HtmlToMarkdown {
         },
     ).build()
 
+    /** Elements that are never page content. */
+    private const val CHROME_SELECTOR =
+        "nav, footer, script, style, header, aside, noscript, template, button, " +
+            "[role=navigation], [role=banner], [role=contentinfo], [role=complementary], [role=search]"
+
+    /** Class/id words (split on `-`, `_`, `:`, `/`) that mark navigation chrome; prefixes match too. */
+    private val CHROME_WORD_PREFIXES = listOf("sidebar", "sidenav", "breadcrumb", "navbar")
+    private val CHROME_WORDS = setOf("toc")
+    private val WORD_SPLIT = Regex("[-_:/]+")
+
+    /**
+     * True for elements whose class or id names them as navigation chrome (e.g. a doc site's
+     * sidebar built from plain divs). Elements that contain the main content are never chrome,
+     * so wrappers like `<body class="has-sidebar">` are kept.
+     */
+    private fun isChrome(el: Element): Boolean {
+        if (el.tagName() in setOf("html", "body", "main", "article")) return false
+        val words = (el.classNames() + el.id()).flatMap { it.lowercase().split(WORD_SPLIT) }
+        val named = words.any { w -> w in CHROME_WORDS || CHROME_WORD_PREFIXES.any { w.startsWith(it) } }
+        return named && el.selectFirst("main, article, [role=main], h1") == null
+    }
+
     fun convert(html: String, baseUrl: String): String {
         val doc = Jsoup.parse(html, baseUrl)
-        doc.select("nav, footer, script, style, header").remove()
+        doc.select(CHROME_SELECTOR).remove()
+        doc.body().select("[class], [id]").filter(::isChrome).forEach { it.remove() }
         // Make links absolute so the Markdown keeps usable URLs.
         doc.select("a[href]").forEach { it.attr("href", it.absUrl("href").ifEmpty { it.attr("href") }) }
         return converter.convert(doc.body().outerHtml()).trim()

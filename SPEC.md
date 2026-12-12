@@ -325,7 +325,7 @@ Handling order: OpenAPI → plain text → HTML. (A JSON response that is not Op
 ### 4.3 HTML → Markdown
 
 1. Parse with **Jsoup** (`Jsoup.parse(html, url)`).
-2. Remove `nav`, `footer`, `script`, `style`, `header` elements.
+2. Remove `nav`, `footer`, `script`, `style`, `header`, `aside`, `noscript`, `template`, `button` elements and ARIA `navigation` / `banner` / `contentinfo` / `complementary` / `search` regions. Also remove elements whose class or id words (split on `-`, `_`, `:`, `/`) start with `sidebar`, `sidenav`, `breadcrumb`, `navbar`, or equal `toc`, unless they contain `main`, `article`, `[role=main]` or `h1`. (Link extraction, §4.7, still uses the full page.)
 3. Convert `<body>` to Markdown with **flexmark-java** `FlexmarkHtmlConverter` (ATX headings, inline links kept, tables to GFM tables).
 4. Chunk (§4.5).
 5. Before chunking, detect Swagger UI links (§4.6.3) and index each resolved spec as separate OpenAPI records under the spec URL.
