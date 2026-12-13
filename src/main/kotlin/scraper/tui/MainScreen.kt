@@ -70,11 +70,7 @@ class MainScreen(
     private val state: TuiStateStore,
     private val emoji: Boolean,
 ) {
-    var palette: Palette = when {
-        System.getenv("NO_COLOR") != null -> Palette.MONO
-        state.state.theme == "light" -> Palette.LIGHT
-        else -> Palette.DARK
-    }
+    var palette: Palette = Palette.choose(System::getenv, state.state.theme)
         private set
     private val pal: () -> Palette = { palette }
 

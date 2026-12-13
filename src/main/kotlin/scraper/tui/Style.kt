@@ -71,6 +71,13 @@ data class Palette(
             "mono", TextColor.ANSI.DEFAULT, TextColor.ANSI.DEFAULT, null, null, null, null, null,
             TextColor.ANSI.DEFAULT, TextColor.ANSI.DEFAULT, TextColor.ANSI.DEFAULT, null, null, null, null, null, null, mono = true,
         )
+
+        /** MONO when NO_COLOR is set (any value), else the saved theme. */
+        fun choose(env: (String) -> String?, theme: String?): Palette = when {
+            env("NO_COLOR") != null -> MONO
+            theme == "light" -> LIGHT
+            else -> DARK
+        }
     }
 }
 

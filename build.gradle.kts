@@ -45,6 +45,7 @@ dependencies {
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.cucumber.java)
     testImplementation(libs.cucumber.junit)
+    testImplementation(libs.cucumber.picocontainer)
     testImplementation(libs.junit.suite)
     testRuntimeOnly(libs.jackson.databind) // Cucumber HTML report
     testRuntimeOnly(libs.junit.launcher)
@@ -69,6 +70,10 @@ tasks.named<JavaExec>("run") {
 tasks.test {
     useJUnitPlatform()
     jvmArgs(jvmFlags)
+    // The cli feature runs the generated launcher and checks the launcher's JVM flags.
+    dependsOn("startScripts")
+    systemProperty("scraper.startScript", layout.buildDirectory.file("scripts/scraper").get().asFile.absolutePath)
+    systemProperty("scraper.jvmFlags", jvmFlags.joinToString(" "))
     // Opt-in integration tests; a provider so a changed value is not hidden by the configuration cache.
     val it = providers.environmentVariable("SCRAPER_IT").orElse("")
     inputs.property("scraperIt", it)

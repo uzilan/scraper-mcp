@@ -51,6 +51,7 @@ junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "jun
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 cucumber-java = { module = "io.cucumber:cucumber-java", version.ref = "cucumber" }
+cucumber-picocontainer = { module = "io.cucumber:cucumber-picocontainer", version.ref = "cucumber" }
 cucumber-junit = { module = "io.cucumber:cucumber-junit-platform-engine", version.ref = "cucumber" }
 jackson-databind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson" }
 junit-suite = { module = "org.junit.platform:junit-platform-suite", version.ref = "junit" }

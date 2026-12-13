@@ -12,15 +12,16 @@ import kotlinx.io.asSink
 import kotlinx.io.asSource
 import kotlinx.io.buffered
 import scraper.core.Session
+import java.io.InputStream
 import java.io.PrintStream
 
 private val log = KotlinLogging.logger {}
 
 /** Runs the MCP server over stdio until stdin closes (mcp-server: Server identity and transport, Shutdown). */
-suspend fun runStdio(session: Session, protocolOut: PrintStream) {
+suspend fun runStdio(session: Session, protocolOut: PrintStream, input: InputStream = System.`in`) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val server = McpServer(session).build()
-    val transport = StdioServerTransport(System.`in`.asSource().buffered(), protocolOut.asSink().buffered())
+    val transport = StdioServerTransport(input.asSource().buffered(), protocolOut.asSink().buffered())
     val closed = CompletableDeferred<Unit>()
     server.onClose { closed.complete(Unit) }
     val serverSession = server.createSession(transport)

@@ -35,7 +35,14 @@ import kotlin.math.sqrt
 private val log = KotlinLogging.logger {}
 
 /** all-MiniLM-L6-v2 via ONNX Runtime (vector-store: Embeddings). */
-class OnnxMiniLmEmbedder(private val modelDir: Path) : Embedder {
+class OnnxMiniLmEmbedder(
+    private val modelDir: Path,
+    /** Client for the model download; replaceable so tests can serve the files. */
+    private val httpClient: () -> HttpClient = {
+        HttpClient(CIO) { install(HttpTimeout) { requestTimeoutMillis = 30 * 60_000; connectTimeoutMillis = 30_000 } }
+    },
+    private val baseUrl: String = "https://huggingface.co",
+) : Embedder {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _status = MutableStateFlow<EmbedderStatus>(EmbedderStatus.NotLoaded)
     override val status: StateFlow<EmbedderStatus> = _status
@@ -99,21 +106,6 @@ class OnnxMiniLmEmbedder(private val modelDir: Path) : Embedder {
         }
     }
 
-    private fun meanPoolNormalize(tokens: Array<FloatArray>, mask: LongArray, offset: Int): FloatArray {
-        val dim = tokens[0].size
-        val v = FloatArray(dim)
-        var count = 0f
-        for (t in tokens.indices) {
-            if (mask[offset + t] == 0L) continue
-            count++
-            for (d in 0 until dim) v[d] += tokens[t][d]
-        }
-        if (count > 0) for (d in 0 until dim) v[d] /= count
-        val norm = sqrt(v.fold(0f) { a, x -> a + x * x })
-        if (norm > 0) for (d in 0 until dim) v[d] /= norm
-        return v
-    }
-
     private fun load() {
         tokenizer = HuggingFaceTokenizer.newInstance(
             modelDir.resolve(TOKENIZER_FILE),
@@ -127,9 +119,7 @@ class OnnxMiniLmEmbedder(private val modelDir: Path) : Embedder {
         Files.createDirectories(modelDir)
         val missing = FILES.filter { (name, _) -> !modelDir.resolve(name).exists() }
         if (missing.isEmpty()) return
-        HttpClient(CIO) {
-            install(HttpTimeout) { requestTimeoutMillis = 30 * 60_000; connectTimeoutMillis = 30_000 }
-        }.use { client ->
+        httpClient().use { client ->
             for ((name, remote, sha) in missing.map { Triple(it.first, it.second.first, it.second.second) }) {
                 download(client, remote, name, sha)
             }
@@ -137,7 +127,7 @@ class OnnxMiniLmEmbedder(private val modelDir: Path) : Embedder {
     }
 
     private suspend fun download(client: HttpClient, remote: String, name: String, sha: String) {
-        val url = "https://huggingface.co/$REPO/resolve/$REVISION/$remote"
+        val url = "$baseUrl/$REPO/resolve/$REVISION/$remote"
         val target = modelDir.resolve(name)
         val tmp = modelDir.resolve("$name.part")
         log.info { "downloading $url" }
@@ -196,5 +186,21 @@ class OnnxMiniLmEmbedder(private val modelDir: Path) : Embedder {
             TOKENIZER_FILE to ("tokenizer.json" to "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"),
             MODEL_FILE to ("onnx/model.onnx" to "6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452"),
         ).entries.map { it.key to it.value }
+
+        /** Mean of the unmasked token vectors, L2-normalized to unit length. */
+        internal fun meanPoolNormalize(tokens: Array<FloatArray>, mask: LongArray, offset: Int): FloatArray {
+            val dim = tokens[0].size
+            val v = FloatArray(dim)
+            var count = 0f
+            for (t in tokens.indices) {
+                if (mask[offset + t] == 0L) continue
+                count++
+                for (d in 0 until dim) v[d] += tokens[t][d]
+            }
+            if (count > 0) for (d in 0 until dim) v[d] /= count
+            val norm = sqrt(v.fold(0f) { a, x -> a + x * x })
+            if (norm > 0) for (d in 0 until dim) v[d] /= norm
+            return v
+        }
     }
 }
