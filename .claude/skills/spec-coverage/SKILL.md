@@ -28,7 +28,7 @@ The work is done by `scripts/spec_coverage.py` (Python 3, standard library only)
    python3 .claude/skills/spec-coverage/scripts/spec_coverage.py
    ```
 
-   Defaults: features in `src/test/resources/features`, results in `build/reports/cucumber/messages.ndjson`, report written to `build/reports/spec-coverage/index.html`. Override with `--features`, `--results`, `--out`, `--root`. Add `--json` for machine-readable totals.
+   Defaults: features in `src/test/resources/features`, results in `build/reports/cucumber/messages.ndjson`, report written to `build/reports/spec-coverage/index.html`. Override with `--features`, `--results`, `--out`, `--root`. Add `--json` for machine-readable totals, or `--summary FILE` (with optional `--report-url URL`) to append a Markdown summary. CI (`.github/workflows/spec-coverage.yml`) uses that for the run summary and publishes the HTML to https://uzilan.github.io/scraper-mcp/ on every push to `main`.
 
 3. **Open it** for the user (`open build/reports/spec-coverage/index.html` on macOS, `xdg-open` on Linux) and reply with the one-line totals the script prints, plus anything that needs action:
    - failing scenarios (name them),

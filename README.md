@@ -46,7 +46,14 @@ real GUI on a Lanterna virtual terminal. Only the `*IT` tests, enabled with `SCR
 the real model and Chrome.
 
 Behavior is specified in [`openspec/specs/`](openspec/specs/), one folder per capability.
-Changes are planned as OpenSpec changes in `openspec/changes/`.
+Changes are planned as OpenSpec changes in `openspec/changes/`. Every spec scenario has a matching
+Cucumber scenario in `src/test/resources/features/`.
+
+**[Spec coverage report](https://uzilan.github.io/scraper-mcp/)**: every spec, requirement and
+scenario, with whether a Cucumber test covers it and whether it passed. It is rebuilt on every push
+to `main`. To build it locally, run `./gradlew test`, then
+`python3 .claude/skills/spec-coverage/scripts/spec_coverage.py` (needs the `openspec` CLI) and
+open `build/reports/spec-coverage/index.html`.
 
 ## Terminal UI
 

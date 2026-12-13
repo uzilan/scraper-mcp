@@ -10,6 +10,7 @@ spec id and the Scenario name equals the spec scenario name (case-insensitive, w
 collapsed). A Scenario Outline counts once; it passes only if every example passed.
 
 Usage: spec_coverage.py [--root DIR] [--features DIR] [--results FILE] [--out FILE] [--json]
+                        [--summary FILE] [--report-url URL]
 """
 from __future__ import annotations
 
@@ -319,6 +320,31 @@ if(g.checked)document.querySelectorAll('details.spec:not(.complete)').forEach(d=
     return "\n".join(parts)
 
 
+def markdown(data: dict, warnings: list[str], report_url: str | None) -> str:
+    """Short Markdown summary, e.g. for a GitHub Actions job summary."""
+    t = data["totals"]
+    md = ["## Spec coverage", ""]
+    md.append(f"**{t['covered']}/{t['scenarios']}** scenarios covered ({pct(t['covered'], t['scenarios'])}), "
+              f"{t['pass']} passing, {t['fail']} failing, {t['notrun'] + t['skip']} not run, {t['missing']} not covered.")
+    if report_url:
+        md.append(f"\n[Full report]({report_url})")
+    md += ["", "| Spec | Scenarios | Covered | Passing | Failing | Not run | Not covered |", "|---|--:|--:|--:|--:|--:|--:|"]
+    for s in data["specs"]:
+        st = s["stats"]
+        md.append(f"| {s['id']} | {st['scenarios']} | {st['covered']} | {st['pass']} | {st['fail']} | "
+                  f"{st['notrun'] + st['skip']} | {st['missing']} |")
+    failing = [(s["id"], sc["name"], sc["detail"]) for s in data["specs"] for r in s["requirements"]
+               for sc in r["scenarios"] if sc["status"] == "fail"]
+    if failing:
+        md += ["", "### Failing scenarios", ""] + [f"- **{sid}**: {name} ({detail})" for sid, name, detail in failing]
+    if data["orphans"]:
+        md += ["", "### Cucumber scenarios without a spec scenario", ""]
+        md += [f"- `{o['file']}:{o['line']}` {o['feature']}: {o['name']} ({o['why']})" for o in data["orphans"]]
+    if warnings:
+        md += ["", "### Warnings", ""] + [f"- {w}" for w in warnings]
+    return "\n".join(md) + "\n"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", type=Path, default=Path.cwd(), help="project root containing openspec/ (default: cwd)")
@@ -326,6 +352,8 @@ def main() -> None:
     ap.add_argument("--results", type=Path, help="Cucumber message NDJSON (default: build/reports/cucumber/messages.ndjson)")
     ap.add_argument("--out", type=Path, help="HTML output (default: build/reports/spec-coverage/index.html)")
     ap.add_argument("--json", action="store_true", help="also print the totals as JSON on stdout")
+    ap.add_argument("--summary", type=Path, help="append a Markdown summary to this file (e.g. $GITHUB_STEP_SUMMARY)")
+    ap.add_argument("--report-url", help="link to the published HTML report, used in the Markdown summary")
     a = ap.parse_args()
     root = a.root.resolve()
     features_dir = a.features or root / "src/test/resources/features"
@@ -352,6 +380,10 @@ def main() -> None:
         "generated": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"),
         "run": run, "warnings": warnings,
     }), encoding="utf-8")
+
+    if a.summary:
+        with a.summary.open("a", encoding="utf-8") as f:
+            f.write(markdown(data, warnings, a.report_url))
 
     t = data["totals"]
     summary = {**t, "orphans": len(data["orphans"]), "report": str(out), "warnings": warnings}
