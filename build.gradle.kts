@@ -43,6 +43,10 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockk)
     testImplementation(libs.ktor.client.mock)
+    testImplementation(libs.cucumber.java)
+    testImplementation(libs.cucumber.junit)
+    testImplementation(libs.junit.suite)
+    testRuntimeOnly(libs.jackson.databind) // Cucumber HTML report
     testRuntimeOnly(libs.junit.launcher)
 }
 

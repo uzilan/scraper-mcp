@@ -14,8 +14,8 @@ data class DataDirs(val root: Path) {
     fun uploads(ns: String): Path = uploads.resolve(ns)
 
     companion object {
-        fun resolve(cliValue: String?): DataDirs {
-            val p = cliValue ?: System.getenv("SCRAPER_DATA_DIR")?.takeIf { it.isNotBlank() } ?: "data"
+        fun resolve(cliValue: String?, env: (String) -> String? = System::getenv): DataDirs {
+            val p = cliValue ?: env("SCRAPER_DATA_DIR")?.takeIf { it.isNotBlank() } ?: "data"
             return DataDirs(Path.of(p).toAbsolutePath().normalize())
         }
     }
