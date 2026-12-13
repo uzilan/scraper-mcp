@@ -23,7 +23,7 @@ private val log = KotlinLogging.logger {}
 
 data class TuiOptions(val namespace: String? = null, val emoji: Boolean = false, val noState: Boolean = false)
 
-/** Lanterna application lifecycle (§7.1, §8.11). */
+/** Lanterna application lifecycle (tui: Terminal requirements). */
 class TuiApp(
     private val session: Session,
     private val options: TuiOptions,

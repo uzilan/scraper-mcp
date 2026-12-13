@@ -3,7 +3,7 @@ package scraper.core.parse
 import org.jsoup.Jsoup
 import java.net.URI
 
-/** Link extraction (§4.7). */
+/** Link extraction (page-indexing: Link extraction). */
 object Links {
     private val MD_LINK = Regex("""\[[^\]]*\]\((https?://[^)]+)\)""")
 

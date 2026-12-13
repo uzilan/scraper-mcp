@@ -36,7 +36,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private val log = KotlinLogging.logger {}
 
-/** Renders pages in headless Chrome over the DevTools Protocol (§4.15). */
+/** Renders pages in headless Chrome over the DevTools Protocol (fetching: Rendering a page, Browser process). */
 class ChromeRenderer(
     private val locator: BrowserLocator,
     private val fetcher: Fetcher,

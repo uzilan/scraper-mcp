@@ -5,7 +5,7 @@ interface VectorStore {
     fun exists(ns: String): Boolean
     fun create(ns: String)
     fun delete(ns: String)
-    /** False when the namespace was built with a different model/schema (§3.3.1). */
+    /** False when the namespace was built with a different model/schema (vector-store: Incompatible namespaces). */
     fun isCompatible(ns: String): Boolean
     suspend fun count(ns: String): Int
     suspend fun hasSource(ns: String, sourceUrl: String): Boolean
@@ -17,7 +17,7 @@ interface VectorStore {
     suspend fun recordsFor(ns: String, sourceUrl: String): List<Record>
     suspend fun <T> writeSession(ns: String, block: suspend (Writer) -> T): T
     fun close()
-    /** Called with true while a write waits for another process's lock, then false (§2.2). */
+    /** Called with true while a write waits for another process's lock, then false (vector-store: Cross-process write safety). */
     var busyListener: ((ns: String, busy: Boolean) -> Unit)?
 }
 

@@ -14,7 +14,7 @@ class RecordingTerminal(size: TerminalSize) : DefaultVirtualTerminal(size) {
     override fun exitPrivateMode() { exitedPrivateMode = true; super.exitPrivateMode() }
 }
 
-/** Drives the real TUI on a virtual terminal (§11.4). */
+/** Drives the real TUI on a virtual terminal. */
 class TuiHarness(dir: Path, cols: Int = 120, rows: Int = 40, val t: TestSession = TestSession(dir)) : AutoCloseable {
     val vt = RecordingTerminal(TerminalSize(cols, rows))
     val app = TuiApp(t.session, TuiOptions(noState = true), { vt })

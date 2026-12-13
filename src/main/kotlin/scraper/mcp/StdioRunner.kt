@@ -16,7 +16,7 @@ import java.io.PrintStream
 
 private val log = KotlinLogging.logger {}
 
-/** Runs the MCP server over stdio until stdin closes (§6). */
+/** Runs the MCP server over stdio until stdin closes (mcp-server: Server identity and transport, Shutdown). */
 suspend fun runStdio(session: Session, protocolOut: PrintStream) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val server = McpServer(session).build()

@@ -46,7 +46,7 @@ import kotlin.time.Duration.Companion.seconds
 
 private val log = KotlinLogging.logger {}
 
-/** MCP tool registration: thin wrappers over core (§6). */
+/** MCP tool registration: thin wrappers over core (mcp-server spec). */
 class McpServer(
     private val session: Session,
     private val warmUpTimeout: Duration = 20.seconds,
@@ -80,7 +80,7 @@ class McpServer(
         required = params.filter { it is Param.Str && it.required }.map { it.name },
     )
 
-    /** Sends notifications/progress for one call if the client asked for them (§6.0). Best-effort. */
+    /** Sends notifications/progress for one call if the client asked for them (mcp-server: Progress notifications). Best-effort. */
     class Progress(private val conn: ClientConnection, private val token: ProgressToken?) {
         private var last = 0.0
         /** Value of the last notification; later counts are offset by it so progress never decreases. */
@@ -136,7 +136,7 @@ class McpServer(
         },
     )
 
-    /** Waits for the model warm-up (§6). Returns a message if the tool must return without doing work. */
+    /** Waits for the model warm-up (mcp-server: Embedding tools wait for the model). Returns a message if the tool must return without doing work. */
     private suspend fun modelNotReady(progress: Progress): String? {
         val d = session.embedder.warmUp()
         val deadline = System.nanoTime() + warmUpTimeout.inWholeNanoseconds

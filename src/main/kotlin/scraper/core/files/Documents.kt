@@ -32,7 +32,7 @@ data class DocumentInfo(
 /** One line per file plus summary, for the TUI. */
 data class ReindexReport(val lines: List<Result<String>>, val ok: Int, val total: Int, val text: String)
 
-/** Upload storage, file indexing, list/delete, re-index (§3.5, §4.11, §4.12). */
+/** Upload storage, file indexing, list/delete, re-index (document-upload spec). */
 class Documents(private val session: Session) {
     private val store get() = session.store
 

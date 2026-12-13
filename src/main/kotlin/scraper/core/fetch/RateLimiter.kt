@@ -6,7 +6,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Per-origin minimum interval between request starts (§4.1.2).
+ * Per-origin minimum interval between request starts (fetching: Rate limiting).
  * [clock] is injectable so tests can run on virtual time.
  */
 class RateLimiter(

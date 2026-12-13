@@ -35,6 +35,19 @@ SCRAPER_IT=1 ./gradlew test --tests '*IT'      # opt-in: real embedding model an
 SCRAPER_IT=1 SCRAPER_IT_DOWNLOAD=1 ./gradlew test --tests 'scraper.core.ChromeRendererIT'   # also test the browser download
 ```
 
+`installDist` is the only distribution: a launcher script plus jars in `build/install/scraper/`.
+There is no bundled Java runtime or native image. The launcher starts the JVM with `-Xmx1g`,
+`--add-modules jdk.incubator.vector` (SIMD vector search in Lucene) and
+`--enable-native-access=ALL-UNNAMED` (ONNX Runtime and Lucene load native code).
+
+Tests never touch the network: HTTP goes through Ktor's `MockEngine`, embeddings come from a
+deterministic fake (a bag-of-words vector), and Lucene runs in memory. The TUI tests drive the
+real GUI on a Lanterna virtual terminal. Only the `*IT` tests, enabled with `SCRAPER_IT=1`, use
+the real model and Chrome.
+
+Behavior is specified in [`openspec/specs/`](openspec/specs/), one folder per capability.
+Changes are planned as OpenSpec changes in `openspec/changes/`.
+
 ## Terminal UI
 
 ```bash

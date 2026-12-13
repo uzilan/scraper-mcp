@@ -25,7 +25,7 @@ fun line(vararg segs: Seg): Line = segs.toList()
 fun plain(text: String): Line = listOf(Seg(text))
 fun Line.text(): String = joinToString("") { it.text }
 
-/** Theme palette used by the custom components (§7.1). */
+/** Theme palette used by the custom components (tui: Display options). */
 data class Palette(
     val name: String,
     val fg: TextColor,

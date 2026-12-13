@@ -29,7 +29,7 @@ data class TuiState(
     ),
 )
 
-/** Loads and (debounced, atomically) writes data/tui_state.json (§8.9). */
+/** Loads and (debounced, atomically) writes data/tui_state.json (tui: Persisted state). */
 class TuiStateStore(private val path: Path, private val enabled: Boolean, private val scope: CoroutineScope) {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
     @Volatile var state = TuiState()

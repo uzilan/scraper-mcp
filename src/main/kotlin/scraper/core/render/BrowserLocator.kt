@@ -27,7 +27,7 @@ private val log = KotlinLogging.logger {}
 
 class BrowserUnavailableException(val reason: String) : RuntimeException(reason)
 
-/** Finds a Chrome-family browser or downloads `chrome-headless-shell` (§4.15.1). */
+/** Finds a Chrome-family browser or downloads `chrome-headless-shell` (fetching: Locating a browser). */
 class BrowserLocator(
     private val browsersDir: Path,
     private val configured: String? = null,

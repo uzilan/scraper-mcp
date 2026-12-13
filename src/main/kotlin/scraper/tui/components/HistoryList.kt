@@ -85,7 +85,7 @@ class HistoryEntry(val kind: EntryKind, val subject: String, val depth: Int? = n
     }
 }
 
-/** Collapsible history entries, newest on top (§8.7). */
+/** Collapsible history entries, newest on top (tui: History entries). */
 class HistoryList(private val palette: () -> Palette) : AbstractInteractableComponent<HistoryList>() {
     private val entries = mutableListOf<HistoryEntry>()
     var selected = 0

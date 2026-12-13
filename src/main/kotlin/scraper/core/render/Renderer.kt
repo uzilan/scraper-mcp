@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import scraper.core.Messages
 
-/** When to render HTML pages with JavaScript (§4.15). */
+/** When to render HTML pages with JavaScript (fetching: JavaScript rendering mode). */
 enum class RenderMode(val id: String) {
     NEVER("never"), AUTO("auto"), ALWAYS("always");
 
@@ -35,7 +35,7 @@ sealed interface RendererStatus {
     data class Failed(val reason: String) : RendererStatus
 }
 
-/** Renders a page in a browser and returns its DOM as HTML (§4.15). */
+/** Renders a page in a browser and returns its DOM as HTML (fetching: Rendering a page). */
 interface Renderer {
     suspend fun render(url: String): RenderResult
     val status: StateFlow<RendererStatus>

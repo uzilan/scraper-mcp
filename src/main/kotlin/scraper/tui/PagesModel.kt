@@ -5,7 +5,7 @@ import scraper.tui.components.TreeNode
 import java.net.URI
 import java.util.TreeMap
 
-/** Groups indexed sources into a host / path tree (§8.5). */
+/** Groups indexed sources into a host / path tree (tui: Indexed Pages pane). */
 object PagesModel {
     const val UPLOADED = "Uploaded files"
 

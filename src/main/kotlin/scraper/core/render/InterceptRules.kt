@@ -2,7 +2,7 @@ package scraper.core.render
 
 import scraper.core.parse.Links
 
-/** How the renderer treats a request made by a page (§4.15). */
+/** How the renderer treats a request made by a page (fetching: Render request interception). */
 enum class Intercept { CONTINUE, BLOCK, CHECK_ROBOTS }
 
 object InterceptRules {

@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Finds machine-readable Markdown versions of HTML pages via `<link rel=alternate>` and `llms.txt` (§4.13). */
+/** Finds machine-readable Markdown versions of HTML pages via `<link rel=alternate>` and `llms.txt` (fetching: Markdown alternate lookup, llms.txt caching). */
 class Alternates(
     private val fetcher: Fetcher,
     private val clock: () -> Long = System::currentTimeMillis,

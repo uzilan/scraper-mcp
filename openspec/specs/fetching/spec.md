@@ -16,24 +16,41 @@ Fetches SHALL use `GET` only, only for `http` and `https` URLs, with `User-Agent
 - **WHEN** a page redirects to a path disallowed by robots.txt
 - **THEN** the result is `Blocked`
 
-### Requirement: robots.txt
-Every request (pages, specs, viewer scripts, alternates, renderer subresources) SHALL be checked against the origin's robots.txt per RFC 9309. There SHALL be no option to ignore it.
-- One robots.txt per origin, fetched before the first request, cached in memory for 24 h.
-- 2xx → parse the first 500 KiB. 4xx → allow all. 5xx, timeout or network error → disallow all, cached for 5 min only. Up to 5 redirects followed.
-- Group: the one matching product token `scraper-mcp` (case-insensitive), else `*`, else allow all; multiple matching groups merged.
-- Matching on path + query with normalized percent-encoding; `*` wildcard and `$` anchor; longest rule wins, `Allow` wins ties; no match → allowed; `/robots.txt` always allowed.
+### Requirement: robots.txt applies to every request
+Every request (pages, specs, viewer scripts, alternates, well-known spec paths, renderer subresources) SHALL be checked against its origin's robots.txt per RFC 9309. There SHALL be no option to ignore robots.txt.
+
+#### Scenario: Disallowed page
+- **WHEN** robots.txt disallows `/private` and `index_page("https://x/private")` runs
+- **THEN** no request is sent to `/private`
+
+### Requirement: robots.txt fetching and caching
+robots.txt SHALL be fetched from `{origin}/robots.txt` before the first request to an origin and cached in memory for 24 h. A 2xx response SHALL be parsed (first 500 KiB only); 4xx SHALL allow everything; 5xx, timeout or network error SHALL disallow everything, with that failure cached for 5 min only. Up to 5 redirects SHALL be followed.
+
+#### Scenario: Not found
+- **WHEN** robots.txt returns 404
+- **THEN** every URL on that origin is allowed
+
+#### Scenario: Server error
+- **WHEN** robots.txt returns 503
+- **THEN** all URLs on that origin are blocked, and robots.txt is fetched again after 5 min
+
+### Requirement: robots.txt group selection
+The rules SHALL come from the group whose `user-agent` matches product token `scraper-mcp` (case-insensitive), else the `*` group, else everything is allowed. Multiple matching groups SHALL be merged.
 
 #### Scenario: Specific group wins
 - **WHEN** robots.txt has `User-agent: *` / `Disallow: /` and `User-agent: scraper-mcp` / `Allow: /docs`
 - **THEN** `/docs/a` is allowed
 
+### Requirement: robots.txt rule matching
+Rules SHALL match path + query with normalized percent-encoding, with `*` matching any sequence and `$` anchoring the end. The longest matching rule SHALL win, `Allow` winning ties. No matching rule means allowed. `/robots.txt` itself SHALL always be allowed.
+
 #### Scenario: Tie goes to Allow
 - **WHEN** `Allow: /a` and `Disallow: /a` both match
 - **THEN** the URL is allowed
 
-#### Scenario: Server error
-- **WHEN** robots.txt returns 503
-- **THEN** all URLs on that origin are blocked, and robots.txt is fetched again after 5 min
+#### Scenario: Wildcard and anchor
+- **WHEN** the rule is `Disallow: /*.pdf$`
+- **THEN** `/docs/a.pdf` is blocked and `/docs/a.pdf?x=1` is allowed
 
 ### Requirement: Rate limiting
 Requests to the same origin SHALL start at least the configured interval apart (default 1000 ms, minimum 100 ms; `--request-interval-ms` or `SCRAPER_REQUEST_INTERVAL_MS`). The effective interval SHALL be the larger of that and robots.txt `Crawl-delay` (capped at 30 s). Different origins SHALL NOT throttle each other. Waiting SHALL be cancellable. On HTTP 429 or 503 with `Retry-After`, the fetch SHALL wait that long (capped at 60 s) and retry once. The limiter is per process.
@@ -53,11 +70,33 @@ Responses SHALL be handled in order OpenAPI → plain text → HTML:
 - HTML: content type contains `text/html`, or is absent.
 
 #### Scenario: YAML spec by extension
-- **WHEN** `https://x/api.yml` is served as `application/octet-stream`... with a valid OpenAPI YAML body and a `yaml` type or `.yml` path
-- **THEN** it is indexed as OpenAPI
+- **WHEN** `https://x/api.yml` is served with a content type containing `yaml` and a valid OpenAPI YAML body
+- **THEN** it is indexed as OpenAPI records under its URL
 
-### Requirement: Markdown alternates
-For HTML pages, the indexer SHALL prefer a Markdown version, looked up in order: (1) a same-origin `<link rel="alternate" type="text/markdown">`; (2) a same-origin `.md` link in `{origin}/llms.txt` whose URL minus `.md` equals the page URL (fragment stripped, trailing `/` ignored). `llms.txt` SHALL be fetched at most once per origin per process (cached 24 h; failures retried after 5 min; size limit 2 MiB) through robots.txt and the rate limiter. A usable alternate (`Ok`, plain text, non-blank) SHALL be chunked and stored under the **page** URL; otherwise the HTML path is used. Crawl links SHALL always come from the HTML page. There SHALL be no option to disable alternates.
+#### Scenario: JSON that is not a spec
+- **WHEN** a JSON response has no `paths` key
+- **THEN** it falls through to the HTML branch
+
+### Requirement: Markdown alternate lookup
+For HTML pages, the indexer SHALL look for a Markdown version, in order: (1) a same-origin `<link rel="alternate" type="text/markdown">` in the page head; (2) a same-origin `.md` link in `{origin}/llms.txt` whose URL minus `.md` equals the page URL (fragment stripped, trailing `/` ignored). There SHALL be no option to disable alternates.
+
+#### Scenario: Link tag wins
+- **WHEN** a page has a `rel="alternate"` Markdown link and `llms.txt` also lists one
+- **THEN** the link tag's URL is used
+
+#### Scenario: Cross-origin ignored
+- **WHEN** the alternate link points to another origin
+- **THEN** it is ignored
+
+### Requirement: llms.txt caching
+`llms.txt` SHALL be fetched at most once per origin per process, through robots.txt and the rate limiter, and cached for 24 h. 4xx or non-text responses SHALL yield no entries; 5xx, timeout or network errors SHALL yield no entries and be retried after 5 min. Only the first 2 MiB SHALL be read, and only same-origin links ending in `.md` kept.
+
+#### Scenario: Once per origin
+- **WHEN** 20 pages on one origin are indexed
+- **THEN** `llms.txt` is requested once
+
+### Requirement: Using a Markdown alternate
+A usable alternate (`Ok`, plain text, non-blank) SHALL be chunked and stored under the **page** URL, not the alternate's. Otherwise the normal HTML path SHALL be used. API viewers SHALL still be detected on the HTML page, and crawl links SHALL always come from the HTML page.
 
 #### Scenario: llms.txt match
 - **WHEN** `llms.txt` lists `https://x/guide.md` and `https://x/guide/` is indexed
@@ -79,14 +118,32 @@ Render mode SHALL be `never` (default), `auto` or `always`, set per process with
 - **THEN** the static HTML is used
 
 ### Requirement: Rendering a page
-The browser SHALL navigate to the final URL of the static fetch. Page requests SHALL be intercepted: `data:`/`blob:` allowed; images, media, fonts, stylesheets and other documents blocked; other `http(s)` subresources allowed only if robots.txt allows them (not rate-limited). The renderer SHALL wait for `load`, then for 500 ms without requests in flight, capped at 15 s, and use `document.documentElement.outerHTML` in place of the static HTML. Renders SHALL run one at a time per process. A failed or timed-out render SHALL fall back to the static HTML without counting as a failure.
+The browser SHALL navigate to the final URL of the already-made static fetch, wait for `load`, then until no request has been in flight for 500 ms (capped at 15 s from navigation), and use `document.documentElement.outerHTML` in place of the static HTML. Renders SHALL run one at a time per process. A failed or timed-out render SHALL fall back to the static HTML without counting as a failure.
 
 #### Scenario: Render timeout
 - **WHEN** a page keeps requests in flight past 15 s
 - **THEN** the static HTML is indexed and nothing is counted as failed
 
+### Requirement: Render request interception
+Requests made by a rendered page SHALL be intercepted: `data:` and `blob:` allowed; images, media, fonts, stylesheets and other documents (navigations, frames) blocked; other `http(s)` subresources allowed only if robots.txt allows them. Subresources SHALL NOT be rate-limited.
+
+#### Scenario: Stylesheet blocked
+- **WHEN** a rendered page loads a CSS file
+- **THEN** the request is blocked
+
+#### Scenario: Disallowed XHR
+- **WHEN** a rendered page fetches `/api/data` and robots.txt disallows it
+- **THEN** the request is blocked
+
 ### Requirement: Browser process
-One headless browser per process SHALL start lazily on the first render, listen for DevTools only on `127.0.0.1` with a random port and a throwaway temp profile, and be terminated (profile deleted) on session close. If it exits, the next render SHALL start a new one. If no browser can be started, pages SHALL be indexed from static HTML: `index_page` appends `\n  (JavaScript rendering unavailable: {reason})`; `index_tree` emits one `[failed] JavaScript rendering unavailable: {reason}` line, not counted.
+One headless browser per process SHALL start lazily on the first render and be reused. It SHALL listen for DevTools only on `127.0.0.1` on a random port, with a throwaway temp profile, and be terminated with its profile deleted on session close. If it exits, the next render SHALL start a new one.
+
+#### Scenario: Lazy start
+- **WHEN** a process never renders a page
+- **THEN** no browser is started
+
+### Requirement: Rendering unavailable
+If no browser can be started, pages SHALL be indexed from static HTML. `index_page` SHALL append `\n  (JavaScript rendering unavailable: {reason})`; `index_tree` SHALL emit one `[failed] JavaScript rendering unavailable: {reason}` line that is not counted.
 
 #### Scenario: No browser
 - **WHEN** rendering is requested and no browser can be found or downloaded

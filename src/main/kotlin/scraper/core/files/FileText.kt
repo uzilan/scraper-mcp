@@ -17,7 +17,7 @@ import kotlin.io.path.name
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
 
-/** Result of reading an uploaded file (§4.11). */
+/** Result of reading an uploaded file (document-upload: Upload results). */
 sealed interface Extracted {
     data class Text(val text: String) : Extracted
     data class Spec(val spec: JsonObject) : Extracted

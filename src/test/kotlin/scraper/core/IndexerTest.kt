@@ -69,7 +69,7 @@ class IndexerTest {
         t.routes.html("https://d.com/a", html("""<p>a</p><a href="/never">n</a>"""))
         t.routes.text("https://e.com/z", "external [y](https://e.com/never2)")
         val r = t.session.indexer.indexTree("https://d.com/llms.txt", 3)
-        // 3 pages + /openapi.json found by the well-known path probe (§4.14)
+        // 3 pages + /openapi.json found by the well-known path probe (openapi-indexing: Well-known spec paths)
         assertEquals(Result.Ok("Indexed 4 pages (0 skipped, 0 failed, 0 blocked by robots.txt) starting from https://d.com/llms.txt"), r)
         assertFalse(t.routes.requests.any { "never" in it })
         val api = t.session.indexer.indexTree("https://d.com/openapi.json", 2, force = true)

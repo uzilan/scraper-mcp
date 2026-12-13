@@ -5,7 +5,7 @@ import com.vladsch.flexmark.util.data.MutableDataSet
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 
-/** HTML cleanup → Markdown (§4.3). */
+/** HTML cleanup → Markdown (page-indexing: HTML cleanup, Layout chrome removal, Markdown conversion). */
 object HtmlToMarkdown {
     private val converter: FlexmarkHtmlConverter = FlexmarkHtmlConverter.builder(
         MutableDataSet().apply {
@@ -39,7 +39,7 @@ object HtmlToMarkdown {
         return named && el.selectFirst("main, article, [role=main], h1") == null
     }
 
-    /** Parses [html] and removes page chrome (§4.3 step 2). */
+    /** Parses [html] and removes page chrome (page-indexing: HTML cleanup, Layout chrome removal). */
     fun clean(html: String, baseUrl: String): org.jsoup.nodes.Document {
         val doc = Jsoup.parse(html, baseUrl)
         doc.select(CHROME_SELECTOR).remove()
@@ -47,7 +47,7 @@ object HtmlToMarkdown {
         return doc
     }
 
-    /** True if the page's visible text, after chrome removal, has fewer than 200 non-whitespace chars (§4.15). */
+    /** True if the page's visible text, after chrome removal, has fewer than 200 non-whitespace chars (fetching: JavaScript rendering mode). */
     fun isThin(html: String, baseUrl: String): Boolean =
         clean(html, baseUrl).body().text().count { !it.isWhitespace() } < THIN_CHARS
 

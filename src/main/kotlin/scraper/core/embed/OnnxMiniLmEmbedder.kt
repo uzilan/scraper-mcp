@@ -34,7 +34,7 @@ import kotlin.math.sqrt
 
 private val log = KotlinLogging.logger {}
 
-/** all-MiniLM-L6-v2 via ONNX Runtime (§3.4). */
+/** all-MiniLM-L6-v2 via ONNX Runtime (vector-store: Embeddings). */
 class OnnxMiniLmEmbedder(private val modelDir: Path) : Embedder {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _status = MutableStateFlow<EmbedderStatus>(EmbedderStatus.NotLoaded)

@@ -4,7 +4,7 @@ import java.awt.Desktop
 import java.io.File
 import java.net.URI
 
-/** Opening URLs/files externally and copying to the clipboard (§8.5). */
+/** Opening URLs/files externally and copying to the clipboard (tui: Indexed Pages pane, Viewer). */
 object SystemOps {
     private val os = System.getProperty("os.name").lowercase()
     private val isMac = "mac" in os

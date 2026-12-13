@@ -14,7 +14,7 @@ import org.snakeyaml.engine.v2.api.LoadSettings
 
 data class OperationDoc(val id: String, val path: String, val method: String, val text: String)
 
-/** OpenAPI operation → document and schema → text (§4.6). */
+/** OpenAPI operation → document and schema → text (openapi-indexing: Operation documents, Schema text). */
 object OpenApi {
     val METHODS = listOf("get", "post", "put", "patch", "delete")
     private const val MAX_DEPTH = 4
@@ -22,7 +22,7 @@ object OpenApi {
     fun isSpec(el: JsonElement?): Boolean =
         el is JsonObject && "paths" in el && ("openapi" in el || "swagger" in el)
 
-    /** Specs found in fenced code blocks, and the text with those blocks removed (§4.6.4). */
+    /** Specs found in fenced code blocks, and the text with those blocks removed (openapi-indexing: Embedded spec detection). */
     data class Embedded(val specs: List<JsonObject>, val remainder: String)
 
     private val FENCE = Regex("^ {0,3}(`{3,}|~{3,})")

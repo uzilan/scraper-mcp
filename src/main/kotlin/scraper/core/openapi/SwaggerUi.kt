@@ -10,7 +10,7 @@ import scraper.core.fetch.Fetcher
 import scraper.core.parse.Links
 import java.net.URI
 
-/** API viewer discovery: Redoc, RapiDoc, Scalar, Stoplight Elements and Swagger UI (§4.6.3). */
+/** API viewer discovery: Redoc, RapiDoc, Scalar, Stoplight Elements and Swagger UI (openapi-indexing: API viewer discovery, Swagger UI resolution). */
 object SwaggerUi {
     private val INDEX_HTML = Regex("/swagger/index\\.html$")
     private val INITIALIZER_URL = Regex("""url:\s*["']([^"']+)["']""")
@@ -64,6 +64,6 @@ object SwaggerUi {
         }
     }
 
-    /** Well-known spec paths probed at the start of index_tree (§4.14). */
+    /** Well-known spec paths probed at the start of index_tree (openapi-indexing: Well-known spec paths). */
     val WELL_KNOWN_PATHS = listOf("/openapi.json", "/openapi.yaml", "/swagger.json", "/v3/api-docs", "/swagger/v1/swagger.json")
 }

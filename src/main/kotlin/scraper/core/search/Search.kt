@@ -33,7 +33,7 @@ class Search(private val session: Session) {
     }
 
     companion object {
-        /** Cosine similarity, clamped at 0 and rounded to 3 decimals (§3.3.6). */
+        /** Cosine similarity, clamped at 0 and rounded to 3 decimals (vector-store: Relevance score). */
         fun relevance(cos: Double): Double = (max(0.0, cos) * 1000).roundToLong() / 1000.0
 
         /** Converts a Lucene COSINE score `(1 + cos)/2` to relevance. */

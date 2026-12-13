@@ -4,7 +4,7 @@ import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
 object Uploads {
-    /** Sanitizes [name] to its last path component and resolves it under [nsDir]; null if invalid (§3.5). */
+    /** Sanitizes [name] to its last path component and resolves it under [nsDir]; null if invalid (document-upload: Upload storage). */
     fun resolve(nsDir: Path, name: String): Path? {
         val last = try {
             Path.of(name.trim()).fileName?.toString()

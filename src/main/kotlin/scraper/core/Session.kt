@@ -12,14 +12,14 @@ import scraper.core.search.Search
 import scraper.core.store.VectorStore
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Per-process state: data dirs, store, embedder, fetcher and the active namespace (§2.3). */
+/** Per-process state: data dirs, store, embedder, fetcher and the active namespace (namespaces: Per-process session). */
 class Session(
     val dirs: DataDirs,
     val store: VectorStore,
     val embedder: Embedder,
     val fetcher: Fetcher,
     val renderer: Renderer = NoRenderer,
-    /** Render mode used when an operation does not pass one (§4.15). */
+    /** Render mode used when an operation does not pass one (fetching: JavaScript rendering mode). */
     val defaultRender: RenderMode = RenderMode.NEVER,
 ) {
     val alternates = Alternates(fetcher)

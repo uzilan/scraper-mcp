@@ -1,5 +1,18 @@
 schema: spec-driven
 
+context: |
+  Platforms: macOS and Linux must work; Windows is best-effort.
+  Distribution is `./gradlew installDist` only, needing a user-installed JDK 25. No jlink runtime, no GraalVM native image.
+  Privacy: the app opens no network listener, never calls an LLM, and never sends indexed content anywhere. Outbound traffic is limited to user-supplied URLs (plus their subresources when rendering), the one-time model download and the one-time browser download.
+  Politeness: every new kind of outbound request goes through robots.txt and the per-origin rate limiter. Never add an option to skip either.
+  In `mcp` mode nothing but the MCP transport may write to stdout; logs go to stderr and data/logs/.
+  Parity: every capability is reachable from both the MCP server and the TUI. The mcp and tui packages never depend on each other; shared logic lives in core.
+  All user-facing strings live in scraper.core.Messages and are shared by MCP, TUI and tests. Specs quote them exactly.
+  Responsiveness: core work never blocks the TUI GUI thread (input handled within 100 ms during indexing); TUI usable within 2 s on a warm JVM; the model and browser load lazily; MCP answers initialize without waiting for the model.
+  Scale: default heap 1 GB; the Pages tree must stay usable with 10,000+ sources.
+  New dependencies must be justified in design.md with their size cost (Playwright was rejected: ~220 MB plus a Node.js process).
+  Tests use no real network (Ktor MockEngine), a deterministic fake embedder and in-memory Lucene. Tests against the real model or Chrome are opt-in via SCRAPER_IT=1.
+
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.

@@ -4,7 +4,7 @@ import com.knuddels.jtokkit.Encodings
 import com.knuddels.jtokkit.api.EncodingType
 import com.knuddels.jtokkit.api.IntArrayList
 
-/** Token-based paragraph packing with overlap (§4.5). */
+/** Token-based paragraph packing with overlap (page-indexing: Chunk packing, Chunk overlap, Oversize paragraphs). */
 object Chunker {
     const val MAX_TOKENS = 200
     const val OVERLAP_TOKENS = 40

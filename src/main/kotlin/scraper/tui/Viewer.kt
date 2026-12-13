@@ -12,7 +12,7 @@ import scraper.tui.components.ListPane
 import scraper.tui.components.MarkdownView
 import java.time.Instant
 
-/** Full-screen modal viewer for stored content (§8.8). */
+/** Full-screen modal viewer for stored content (tui: Viewer). */
 class Viewer(
     private val palette: () -> Palette,
     private val url: String,
@@ -24,7 +24,7 @@ class Viewer(
     val view = MarkdownView(palette)
     private val header = LinesView(palette)
     private val openapi = records.any { it.isOpenapi }
-    /** Operations sorted by path then method; a "Page text" entry first if the source also has text (§4.6.4). */
+    /** Operations sorted by path then method; a "Page text" entry first if the source also has text (tui: Viewer). */
     private val ops: List<Record> = run {
         val sorted = records.filter { it.isOpenapi }.sortedWith(compareBy({ it.apiPath }, { it.apiMethod }))
         val text = records.filter { !it.isOpenapi }.sortedBy { it.chunkIndex }

@@ -31,7 +31,7 @@ sealed interface FetchResult {
     data object Failed : FetchResult
 }
 
-/** HTTP fetching with robots.txt checks, per-origin rate limiting and manual redirects (§4.1). */
+/** HTTP fetching with robots.txt checks, per-origin rate limiting and manual redirects (fetching: HTTP fetch, robots.txt applies to every request). */
 class Fetcher(
     private val client: HttpClient = defaultClient(),
     val rateLimiter: RateLimiter = RateLimiter(),
@@ -167,11 +167,11 @@ class Fetcher(
     }
 }
 
-/** Content-type predicates (§4.2). */
+/** Content-type predicates (fetching: Content-type classification). */
 object ContentTypes {
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** The OpenAPI spec in [page] (JSON, or YAML by content type / `.yaml` / `.yml` path), or null (§4.2). */
+    /** The OpenAPI spec in [page] (JSON, or YAML by content type / `.yaml` / `.yml` path), or null (fetching: Content-type classification). */
     fun parseSpec(page: FetchedPage): JsonObject? {
         val ct = page.contentType.lowercase()
         val path = runCatching { URI(page.url).path }.getOrNull()?.lowercase().orEmpty()

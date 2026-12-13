@@ -38,16 +38,16 @@ data class IndexOutcome(
     val specs: List<Pair<String, Int>> = emptyList(),
     val links: List<String> = emptyList(),
     val leafLinks: List<String> = emptyList(),
-    /** Markdown alternate the records came from (§4.13). */
+    /** Markdown alternate the records came from (fetching: Using a Markdown alternate). */
     val alternate: String? = null,
     val rendered: Boolean = false,
     /** Set when rendering was requested but no browser could be started. */
     val renderUnavailable: String? = null,
-    /** Operations from specs embedded in the page's text (§4.6.4); [count] is then the number of text chunks. */
+    /** Operations from specs embedded in the page's text (openapi-indexing: Embedded spec records); [count] is then the number of text chunks. */
     val operations: Int = 0,
 )
 
-/** The HTML to use for a page after the render decision (§4.15). */
+/** The HTML to use for a page after the render decision (fetching: JavaScript rendering mode). */
 private data class PageHtml(val html: String, val rendered: Boolean, val unavailable: String?)
 
 class Indexer(private val session: Session) {
@@ -56,7 +56,7 @@ class Indexer(private val session: Session) {
 
     // ---------- record building ----------
 
-    /** Records for chunked text: embedded OpenAPI specs become operations, the rest text chunks (§4.6.4). */
+    /** Records for chunked text: embedded OpenAPI specs become operations, the rest text chunks (openapi-indexing: Embedded spec records). */
     data class Content(val records: List<Record>, val operations: Int, val chunks: Int)
 
     suspend fun contentRecords(sourceUrl: String, text: String): Content {
@@ -112,7 +112,7 @@ class Indexer(private val session: Session) {
         }
     }
 
-    /** Fetches the Markdown alternate of an HTML page; null if there is none or it is unusable (§4.13). */
+    /** Fetches the Markdown alternate of an HTML page; null if there is none or it is unusable (fetching: Using a Markdown alternate). */
     private suspend fun alternateText(page: FetchedPage, requestedUrl: String): Pair<String, String>? {
         val altUrl = session.alternates.find(page, requestedUrl) ?: return null
         val r = fetcher.fetch(altUrl) as? FetchResult.Ok ?: return null
@@ -120,7 +120,7 @@ class Indexer(private val session: Session) {
         return altUrl to r.page.bodyText
     }
 
-    /** Indexes a fetched page under [url] (§4.2–4.6, §4.13, §4.15). */
+    /** Indexes a fetched page under [url] (page-indexing, openapi-indexing and fetching specs). */
     suspend fun indexResponse(writer: Writer, url: String, page: FetchedPage, mode: RenderMode = session.defaultRender): IndexOutcome {
         ContentTypes.parseSpec(page)?.let { spec ->
             val records = specRecords(url, spec)
@@ -132,7 +132,7 @@ class Indexer(private val session: Session) {
             val ok = writer.replaceSource(url, c.records)
             return IndexOutcome(ok, false, c.chunks, leafLinks = Links.fromMarkdown(page.bodyText), operations = c.operations)
         }
-        // Anything else (incl. non-OpenAPI JSON) goes through the HTML branch (§4.2).
+        // Anything else (incl. non-OpenAPI JSON) goes through the HTML branch (fetching: Content-type classification).
         val alternate = alternateText(page, url)
         val ph = if (alternate == null) htmlFor(page, mode) else PageHtml(page.bodyText, false, null)
         val specs = mutableListOf<Pair<String, Int>>()
@@ -214,7 +214,7 @@ class Indexer(private val session: Session) {
         }
 
         store.writeSession(ns) { writer ->
-            // Well-known OpenAPI paths on the start origin (§4.14).
+            // Well-known OpenAPI paths on the start origin (openapi-indexing: Well-known spec paths).
             Fetcher.parse(url)?.let { Fetcher.originOf(it) }?.let { origin ->
                 for (path in SwaggerUi.WELL_KNOWN_PATHS) {
                     currentCoroutineContext().ensureActive()

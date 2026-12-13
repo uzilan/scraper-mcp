@@ -17,7 +17,7 @@ class AlternatesAndRenderTest {
 
     private fun records(t: TestSession, url: String) = kotlinx.coroutines.runBlocking { t.session.indexer.recordsFor(url) }
 
-    // ---------- §4.13 alternates ----------
+    // ---------- fetching: Markdown alternates ----------
 
     @Test fun `link rel alternate is used and stored under the page url`() = runTest {
         val t = TestSession(dir).withNamespace()
@@ -72,7 +72,7 @@ class AlternatesAndRenderTest {
         assertFalse(t.routes.requests.contains("https://d.com/never"))
     }
 
-    // ---------- §4.14 well-known specs, §4.2 YAML ----------
+    // ---------- openapi-indexing: Well-known spec paths; fetching: Content-type classification (YAML) ----------
 
     private val yamlSpec = "openapi: 3.0.0\ninfo:\n  title: Y\npaths:\n  /a:\n    get:\n      summary: A\n"
 
@@ -103,7 +103,7 @@ class AlternatesAndRenderTest {
         assertFalse(t.routes.requests.any { it.endsWith("/openapi.json") })
     }
 
-    // ---------- §4.6.3 viewers ----------
+    // ---------- openapi-indexing: API viewer discovery ----------
 
     @Test fun `redoc, rapidoc, scalar and stoplight specs are indexed`() = runTest {
         val t = TestSession(dir).withNamespace()
@@ -124,7 +124,7 @@ class AlternatesAndRenderTest {
         }
     }
 
-    // ---------- §4.15 render modes ----------
+    // ---------- fetching: JavaScript rendering mode ----------
 
     private val shell = "<html><body><div id=\"root\"></div><script src=\"/app.js\"></script></body></html>"
     private val renderedPage = html("<h1>Rendered</h1><p>" + "Content built by JavaScript. ".repeat(20) + "</p><a href='/next'>next</a>")

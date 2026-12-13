@@ -148,7 +148,7 @@ object PathInput {
         Path.of(if (p == "~" || p.startsWith("~/")) System.getProperty("user.home") + p.drop(1) else p)
 }
 
-/** Upload dialog (§8.4). [upload] is invoked off the GUI thread by the caller. */
+/** Upload dialog (tui: Documents pane). [upload] is invoked off the GUI thread by the caller. */
 class UploadDialog(
     private val palette: () -> Palette,
     private val onUpload: (List<Path>, (Int, String, Boolean?) -> Unit) -> Unit,

@@ -61,7 +61,7 @@ enum class Tool(
     DISCOVER("Discover", "discover", "Discover all reachable links on a domain", "https://docs.example.com/", false, true),
 }
 
-/** The main full-screen window and all its behavior (§8). */
+/** The main full-screen window and all its behavior (tui spec). */
 class MainScreen(
     private val session: Session,
     private val gui: MultiWindowTextGUI,
@@ -112,7 +112,7 @@ class MainScreen(
     private val resultsField = InputBox(pal, 4).apply { digitsOnly = true; text = "5" }
     private val depthField = InputBox(pal, 4).apply { digitsOnly = true; text = "2" }
     private val forceBox = CheckBox("Force")
-    /** JavaScript rendering mode shared by Index Page, Index Tree and Discover (§4.15). */
+    /** JavaScript rendering mode shared by Index Page, Index Tree and Discover (tui: Tool inputs). */
     val jsBox = ComboBox(RenderMode.entries.map { it.id }).apply {
         selectedIndex = RenderMode.entries.indexOf(session.defaultRender)
     }
@@ -500,7 +500,7 @@ class MainScreen(
         }
     }
 
-    /** Global keys (§8.2). Returns true if consumed. */
+    /** Global keys (tui: Global keys). Returns true if consumed. */
     fun handleGlobal(k: KeyStroke): Boolean {
         val text = focusIsText()
         val ch = if (k.keyType == KeyType.Character) k.character else null
@@ -800,7 +800,7 @@ class MainScreen(
         }
     }
 
-    /** Runs one user operation as [currentOperation] (§8.10). */
+    /** Runs one user operation as [currentOperation] (tui: Single running operation). */
     private fun runOperation(name: String, entry: HistoryEntry, refreshAfter: Boolean = false, block: suspend () -> Unit) {
         if (currentOperation?.isActive == true) { flash("Another operation is running", true); return }
         history.add(entry)
