@@ -43,6 +43,8 @@ data class IndexOutcome(
     val rendered: Boolean = false,
     /** Set when rendering was requested but no browser could be started. */
     val renderUnavailable: String? = null,
+    /** Operations from specs embedded in the page's text (§4.6.4); [count] is then the number of text chunks. */
+    val operations: Int = 0,
 )
 
 /** The HTML to use for a page after the render decision (§4.15). */
@@ -53,6 +55,25 @@ class Indexer(private val session: Session) {
     private val fetcher get() = session.fetcher
 
     // ---------- record building ----------
+
+    /** Records for chunked text: embedded OpenAPI specs become operations, the rest text chunks (§4.6.4). */
+    data class Content(val records: List<Record>, val operations: Int, val chunks: Int)
+
+    suspend fun contentRecords(sourceUrl: String, text: String): Content {
+        val embedded = OpenApi.extractEmbedded(text)
+        if (embedded.specs.isEmpty()) return textRecords(sourceUrl, text).let { Content(it, 0, it.size) }
+        val title = text.lineSequence().firstOrNull { it.startsWith("# ") }?.removePrefix("# ")?.trim()
+        val ops = embedded.specs.flatMap { OpenApi.operations(it, sourceUrl, title) }.distinctBy { it.id }
+        val chunks = Chunker.chunk(embedded.remainder)
+        val texts = ops.map { it.text } + chunks
+        if (texts.isEmpty()) return Content(emptyList(), 0, 0)
+        val vectors = session.embedder.embed(texts)
+        val opRecords = ops.mapIndexed { i, op ->
+            Record(op.id, sourceUrl, -1, op.text, vectors[i], isOpenapi = true, apiPath = op.path, apiMethod = op.method)
+        }
+        val chunkRecords = chunks.mapIndexed { i, c -> Record("$sourceUrl::$i", sourceUrl, i, c, vectors[ops.size + i]) }
+        return Content(opRecords + chunkRecords, ops.size, chunks.size)
+    }
 
     suspend fun textRecords(sourceUrl: String, text: String): List<Record> {
         val chunks = Chunker.chunk(text)
@@ -105,9 +126,9 @@ class Indexer(private val session: Session) {
             return IndexOutcome(ok, isOpenapi = true, count = records.size)
         }
         if (ContentTypes.isPlainText(page)) {
-            val records = textRecords(url, page.bodyText)
-            val ok = writer.replaceSource(url, records)
-            return IndexOutcome(ok, false, records.size, leafLinks = Links.fromMarkdown(page.bodyText))
+            val c = contentRecords(url, page.bodyText)
+            val ok = writer.replaceSource(url, c.records)
+            return IndexOutcome(ok, false, c.chunks, leafLinks = Links.fromMarkdown(page.bodyText), operations = c.operations)
         }
         // Anything else (incl. non-OpenAPI JSON) goes through the HTML branch (§4.2).
         val alternate = alternateText(page, url)
@@ -120,10 +141,10 @@ class Indexer(private val session: Session) {
             if (writer.replaceSource(specUrl, recs)) specs += specUrl to recs.size
         }
         val text = alternate?.second ?: HtmlToMarkdown.convert(ph.html, page.url)
-        val records = textRecords(url, text)
-        val ok = writer.replaceSource(url, records)
+        val c = contentRecords(url, text)
+        val ok = writer.replaceSource(url, c.records)
         return IndexOutcome(
-            ok, false, records.size, specs, links = Links.fromHtml(ph.html, page.url),
+            ok, false, c.chunks, specs, links = Links.fromHtml(ph.html, page.url), operations = c.operations,
             alternate = alternate?.first, rendered = ph.rendered, renderUnavailable = ph.unavailable,
         )
     }
@@ -152,7 +173,7 @@ class Indexer(private val session: Session) {
             if (outcome.ok) {
                 append(
                     if (outcome.isOpenapi) Messages.indexedOperations(outcome.count, url)
-                    else Messages.indexedChunks(outcome.count, url),
+                    else Messages.indexed(outcome.operations, outcome.count, url),
                 )
                 outcome.alternate?.let { append(Messages.viaMarkdown(it)) }
                 if (outcome.rendered) append(Messages.RENDERED)

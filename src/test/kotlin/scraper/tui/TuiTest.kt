@@ -269,6 +269,24 @@ class TuiTest {
         }
     }
 
+    @Test fun `viewer lists page text before embedded operations`() {
+        val t = withNs()
+        val md = "# Races\n\nIntro about races.\n\n```yaml\nopenapi: 3.0.0\ninfo:\n  title: R\npaths:\n  /races:\n    get:\n      summary: List\n    post:\n      summary: Create\n```\n"
+        t.routes.text("https://d.com/races.md", md, "text/markdown")
+        runBlocking { t.session.indexer.indexPage("https://d.com/races.md") }
+        TuiHarness(dir, t = t).use { h ->
+            h.gui { openViewer("https://d.com/races.md") }
+            h.waitForText("Operations (2)")
+            val screen = h.waitForText("Intro about races.")
+            val rows = screen.lines()
+            val text = rows.indexOfFirst { it.contains("Page text") }
+            val get = rows.indexOfFirst { it.contains("GET    /races") }
+            assertTrue(text in 0 until get, screen)
+            h.waitForText("2 operations · 1 chunks")
+            h.esc()
+        }
+    }
+
     @Test fun `resize below minimum shows notice`() = TuiHarness(dir).use { h ->
         h.waitForText("Namespaces")
         h.vt.setTerminalSize(TerminalSize(70, 20))

@@ -22,9 +22,44 @@ object OpenApi {
     fun isSpec(el: JsonElement?): Boolean =
         el is JsonObject && "paths" in el && ("openapi" in el || "swagger" in el)
 
-    fun operations(spec: JsonObject, sourceUrl: String): List<OperationDoc> {
+    /** Specs found in fenced code blocks, and the text with those blocks removed (§4.6.4). */
+    data class Embedded(val specs: List<JsonObject>, val remainder: String)
+
+    private val FENCE = Regex("^ {0,3}(`{3,}|~{3,})")
+
+    fun extractEmbedded(text: String): Embedded {
+        if (!(text.contains("openapi") || text.contains("swagger")) || !text.contains("paths")) return Embedded(emptyList(), text)
+        val lines = text.lines()
+        val keep = StringBuilder()
+        val specs = mutableListOf<JsonObject>()
+        var i = 0
+        while (i < lines.size) {
+            val open = FENCE.find(lines[i])
+            if (open == null) { keep.append(lines[i]).append('\n'); i++; continue }
+            val fence = open.groupValues[1]
+            // Closing fence: same character (` or ~, not regex-special), at least as long, nothing else on the line.
+            val close = Regex("^ {0,3}${fence[0]}{${fence.length},}\\s*$")
+            var j = i + 1
+            while (j < lines.size && !close.matches(lines[j])) j++
+            val body = lines.subList(i + 1, minOf(j, lines.size)).joinToString("\n")
+            val spec = parseSpecText(body)
+            if (spec != null) specs += spec
+            else lines.subList(i, minOf(j + 1, lines.size)).forEach { keep.append(it).append('\n') }
+            i = j + 1
+        }
+        return Embedded(specs, keep.toString().trimEnd())
+    }
+
+    private fun parseSpecText(body: String): JsonObject? {
+        if (!(body.contains("openapi") || body.contains("swagger")) || !body.contains("paths")) return null
+        val el = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(body) }.getOrNull()
+            ?: runCatching { yamlToJson(body) }.getOrNull()
+        return (el as? JsonObject)?.takeIf { isSpec(it) }
+    }
+
+    fun operations(spec: JsonObject, sourceUrl: String, fallbackTitle: String? = null): List<OperationDoc> {
         val paths = spec["paths"] as? JsonObject ?: return emptyList()
-        val title = spec.obj("info")?.str("title") ?: ""
+        val title = spec.obj("info")?.str("title")?.takeIf { it.isNotBlank() } ?: fallbackTitle ?: ""
         val out = mutableListOf<OperationDoc>()
         for ((path, item) in paths) {
             val itemObj = item as? JsonObject ?: continue

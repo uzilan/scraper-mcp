@@ -26,6 +26,14 @@ object Messages {
 
     fun indexedChunks(n: Int, src: String) = "Indexed $n chunks from $src"
     fun indexedOperations(n: Int, src: String) = "Indexed $n operations from $src"
+    fun indexedMixed(ops: Int, chunks: Int, src: String) = "Indexed $ops operations and $chunks chunks from $src"
+
+    /** Result line for a source with [ops] operation records and [chunks] text chunks. */
+    fun indexed(ops: Int, chunks: Int, src: String) = when {
+        ops > 0 && chunks > 0 -> indexedMixed(ops, chunks, src)
+        ops > 0 -> indexedOperations(ops, src)
+        else -> indexedChunks(chunks, src)
+    }
     fun specOperations(n: Int, specUrl: String) = "\n  + $n operations from $specUrl"
     fun failedToFetch(url: String) = "Failed to fetch $url"
     fun blockedByRobots(url: String) = "Blocked by robots.txt: $url"

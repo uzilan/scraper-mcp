@@ -23,9 +23,15 @@ class Viewer(
 ) : BasicWindow() {
     val view = MarkdownView(palette)
     private val header = LinesView(palette)
-    private val openapi = records.isNotEmpty() && records.all { it.isOpenapi }
-    private val ops = records.sortedWith(compareBy({ it.apiPath }, { it.apiMethod }))
-    val opList = ListPane<Record>(palette, { "Operations (${ops.size})" }, null) { r, _ ->
+    private val openapi = records.any { it.isOpenapi }
+    /** Operations sorted by path then method; a "Page text" entry first if the source also has text (§4.6.4). */
+    private val ops: List<Record> = run {
+        val sorted = records.filter { it.isOpenapi }.sortedWith(compareBy({ it.apiPath }, { it.apiMethod }))
+        val text = records.filter { !it.isOpenapi }.sortedBy { it.chunkIndex }
+        if (text.isEmpty()) sorted
+        else listOf(Record("$url::page-text", url, 0, text.joinToString("\n\n") { it.text }, null, apiPath = PAGE_TEXT)) + sorted
+    }
+    val opList = ListPane<Record>(palette, { "Operations (${ops.count { it.isOpenapi }})" }, null) { r, _ ->
         val p = palette()
         listOf(Seg((r.apiMethod ?: "").uppercase().padEnd(7), fg = methodColor(p, r.apiMethod), bold = true), Seg(r.apiPath ?: ""))
     }
@@ -35,7 +41,12 @@ class Viewer(
         setHints(listOf(Window.Hint.FULL_SCREEN, Window.Hint.NO_DECORATIONS, Window.Hint.MODAL))
         val p = palette()
         val at = records.maxOfOrNull { it.indexedAt }?.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).toString() } ?: "—"
-        val kind = if (openapi) "${records.size} operations" else "${records.size} chunks"
+        val opCount = records.count { it.isOpenapi }
+        val chunkCount = records.size - opCount
+        val kind = listOfNotNull(
+            opCount.takeIf { it > 0 }?.let { "$it operations" },
+            chunkCount.takeIf { it > 0 || opCount == 0 }?.let { "$it chunks" },
+        ).joinToString(" · ")
         val hints = buildString {
             append("esc close · o open original · y copy URL · / find · n/N next/prev · PgUp/PgDn/g/G scroll")
             if (openapi) append(" · tab switch pane")
@@ -95,5 +106,9 @@ class Viewer(
         val handled = super.handleInput(key)
         if (openapi) showSelectedOp()
         return handled
+    }
+
+    companion object {
+        const val PAGE_TEXT = "Page text"
     }
 }

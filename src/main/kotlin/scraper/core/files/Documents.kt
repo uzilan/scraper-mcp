@@ -90,8 +90,8 @@ class Documents(private val session: Session) {
                 else Result.Err(Messages.noContent(name))
             }
             is Extracted.Text -> {
-                val recs = indexer.textRecords(url, extracted.text)
-                if (store.replaceSource(ns, url, recs)) Result.Ok(Messages.indexedChunks(recs.size, name))
+                val c = indexer.contentRecords(url, extracted.text)
+                if (store.replaceSource(ns, url, c.records)) Result.Ok(Messages.indexed(c.operations, c.chunks, name))
                 else Result.Err(Messages.noContent(name))
             }
         }
