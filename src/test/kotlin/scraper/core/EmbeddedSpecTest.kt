@@ -43,6 +43,15 @@ class EmbeddedSpecTest {
         assertTrue(!e.remainder.contains("operationId"))
     }
 
+    @Test fun `schema-only spec block stays as text`() = runTest {
+        val schemaOnly = "# TournamentModel\n\n```yaml\nopenapi: 3.0.1\ninfo:\n  title: ''\npaths: {}\ncomponents:\n  schemas:\n    Tournament:\n      type: object\n      properties:\n        name:\n          type: string\n```\n"
+        assertEquals(emptyList(), OpenApi.extractEmbedded(schemaOnly).specs)
+        val t = TestSession(dir).withNamespace()
+        t.routes.text("https://d.com/model.md", schemaOnly, "text/markdown")
+        assertEquals(Result.Ok("Indexed 1 chunks from https://d.com/model.md"), t.session.indexer.indexPage("https://d.com/model.md"))
+        assertTrue(t.session.indexer.recordsFor("https://d.com/model.md").single().text.contains("Tournament:"))
+    }
+
     @Test fun `text without specs is untouched`() {
         val t = "# Guide\n\n```yaml\nkey: value\n```\n"
         assertEquals(OpenApi.Embedded(emptyList(), t), OpenApi.extractEmbedded(t))

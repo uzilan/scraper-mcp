@@ -54,7 +54,8 @@ object OpenApi {
         if (!(body.contains("openapi") || body.contains("swagger")) || !body.contains("paths")) return null
         val el = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(body) }.getOrNull()
             ?: runCatching { yamlToJson(body) }.getOrNull()
-        return (el as? JsonObject)?.takeIf { isSpec(it) }
+        // A spec without operations (e.g. a schema-only document) stays in the text: removing it would lose its content.
+        return (el as? JsonObject)?.takeIf { isSpec(it) && operations(it, "").isNotEmpty() }
     }
 
     fun operations(spec: JsonObject, sourceUrl: String, fallbackTitle: String? = null): List<OperationDoc> {
