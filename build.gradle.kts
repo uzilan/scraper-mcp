@@ -67,9 +67,13 @@ tasks.named<JavaExec>("run") {
     standardInput = System.`in`
 }
 
+// `./gradlew specCoverage` builds the report even when tests fail, then fails if they did.
+val specCoverageRequested = gradle.startParameter.taskNames.any { it == "specCoverage" || it.endsWith(":specCoverage") }
+
 tasks.test {
     useJUnitPlatform()
     jvmArgs(jvmFlags)
+    if (specCoverageRequested) ignoreFailures = true
     // The cli feature runs the generated launcher and checks the launcher's JVM flags.
     dependsOn("startScripts")
     systemProperty("scraper.startScript", layout.buildDirectory.file("scripts/scraper").get().asFile.absolutePath)
@@ -78,6 +82,21 @@ tasks.test {
     val it = providers.environmentVariable("SCRAPER_IT").orElse("")
     inputs.property("scraperIt", it)
     doFirst { environment("SCRAPER_IT", it.get()) }
+}
+
+val specCoverage by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Runs the tests, then writes the spec coverage report to build/reports/spec-coverage/index.html " +
+        "(needs python3 and the openspec CLI)."
+    dependsOn(tasks.test)
+    workingDir = layout.projectDirectory.asFile
+    commandLine("python3", ".claude/skills/spec-coverage/scripts/spec_coverage.py")
+    val results = layout.buildDirectory.dir("test-results/test")
+    doLast {
+        val failed = results.get().asFileTree.matching { include("*.xml") }.files
+            .filter { Regex("<(failure|error)[ >]").containsMatchIn(it.readText()) }
+        if (failed.isNotEmpty()) throw GradleException("Tests failed in ${failed.size} result file(s); the report shows which.")
+    }
 }
 
 val generateVersion by tasks.registering {

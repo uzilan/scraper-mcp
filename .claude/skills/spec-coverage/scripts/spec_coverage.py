@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -352,8 +353,10 @@ def main() -> None:
     ap.add_argument("--results", type=Path, help="Cucumber message NDJSON (default: build/reports/cucumber/messages.ndjson)")
     ap.add_argument("--out", type=Path, help="HTML output (default: build/reports/spec-coverage/index.html)")
     ap.add_argument("--json", action="store_true", help="also print the totals as JSON on stdout")
-    ap.add_argument("--summary", type=Path, help="append a Markdown summary to this file (e.g. $GITHUB_STEP_SUMMARY)")
-    ap.add_argument("--report-url", help="link to the published HTML report, used in the Markdown summary")
+    ap.add_argument("--summary", type=Path, default=os.environ.get("GITHUB_STEP_SUMMARY") or None,
+                    help="append a Markdown summary to this file (default: $GITHUB_STEP_SUMMARY, set in GitHub Actions)")
+    ap.add_argument("--report-url", default=os.environ.get("SPEC_COVERAGE_URL") or None,
+                    help="link to the published HTML report, used in the Markdown summary (default: $SPEC_COVERAGE_URL)")
     a = ap.parse_args()
     root = a.root.resolve()
     features_dir = a.features or root / "src/test/resources/features"

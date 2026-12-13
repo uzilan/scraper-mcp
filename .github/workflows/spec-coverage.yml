@@ -35,28 +35,20 @@ jobs:
       - name: Install OpenSpec CLI
         run: npm install -g @fission-ai/openspec@2.4.1
 
-      - name: Test
-        id: test
-        continue-on-error: true
-        run: ./gradlew test
-
-      - name: Spec coverage report
-        run: >
-          python3 .claude/skills/spec-coverage/scripts/spec_coverage.py
-          --summary "$GITHUB_STEP_SUMMARY"
-          --report-url "https://uzilan.github.io/scraper-mcp/"
+      # Runs the tests, builds the report and the job summary ($GITHUB_STEP_SUMMARY), then fails if tests failed.
+      - name: Test and build the spec coverage report
+        run: ./gradlew specCoverage
+        env:
+          SPEC_COVERAGE_URL: https://uzilan.github.io/scraper-mcp/
 
       - uses: actions/upload-pages-artifact@v5
+        if: ${{ !cancelled() && hashFiles('build/reports/spec-coverage/index.html') != '' }}
         with:
           path: build/reports/spec-coverage
 
-      - name: Fail if tests failed
-        if: steps.test.outcome == 'failure'
-        run: exit 1
-
   deploy:
     needs: report
-    # Publish even when the tests failed (the report job then fails at its last step).
+    # Publish even when the tests failed (the report job is then marked failed).
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:

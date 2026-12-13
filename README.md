@@ -51,9 +51,9 @@ Cucumber scenario in `src/test/resources/features/`.
 
 **[Spec coverage report](https://uzilan.github.io/scraper-mcp/)**: every spec, requirement and
 scenario, with whether a Cucumber test covers it and whether it passed. It is rebuilt on every push
-to `main`. To build it locally, run `./gradlew test`, then
-`python3 .claude/skills/spec-coverage/scripts/spec_coverage.py` (needs the `openspec` CLI) and
-open `build/reports/spec-coverage/index.html`.
+to `main`. To build it locally, run `./gradlew specCoverage` (needs `python3` and the `openspec`
+CLI) and open `build/reports/spec-coverage/index.html`. The task runs the tests first, writes the
+report even when tests fail, and then fails if they did.
 
 ## Terminal UI
 

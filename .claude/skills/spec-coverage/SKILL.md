@@ -14,23 +14,21 @@ The work is done by `scripts/spec_coverage.py` (Python 3, standard library only)
 
 ## Steps
 
-1. **Refresh the results** unless the user only wants to see what exists. Stale results make the report wrong in a way that is easy to miss:
+1. **Run the tests and generate the report** from the project root:
 
    ```bash
-   ./gradlew test --tests scraper.CucumberTest
+   ./gradlew specCoverage
    ```
 
-   A test failure is not a reason to stop: failing scenarios are what the report is for. Stop only if the build itself breaks (compilation error), and tell the user.
-
-2. **Generate the report** from the project root:
+   It runs the tests first (stale results make the report wrong in a way that is easy to miss), writes the report even when tests fail, and then fails if they did. A test failure is not a reason to stop: failing scenarios are what the report is for. Stop only if the build itself breaks (compilation error), and tell the user. If the user only wants to see what exists without running tests, run the script directly:
 
    ```bash
    python3 .claude/skills/spec-coverage/scripts/spec_coverage.py
    ```
 
-   Defaults: features in `src/test/resources/features`, results in `build/reports/cucumber/messages.ndjson`, report written to `build/reports/spec-coverage/index.html`. Override with `--features`, `--results`, `--out`, `--root`. Add `--json` for machine-readable totals, or `--summary FILE` (with optional `--report-url URL`) to append a Markdown summary. CI (`.github/workflows/spec-coverage.yml`) uses that for the run summary and publishes the HTML to https://uzilan.github.io/scraper-mcp/ on every push to `main`.
+   Defaults: features in `src/test/resources/features`, results in `build/reports/cucumber/messages.ndjson`, report written to `build/reports/spec-coverage/index.html`. The script's defaults can be overridden with `--features`, `--results`, `--out`, `--root`. Add `--json` for machine-readable totals, or `--summary FILE` (with optional `--report-url URL`; defaults `$GITHUB_STEP_SUMMARY` and `$SPEC_COVERAGE_URL`) to append a Markdown summary. CI (`.github/workflows/spec-coverage.yml`) runs `./gradlew specCoverage`, which uses that for the run summary and publishes the HTML to https://uzilan.github.io/scraper-mcp/ on every push to `main`.
 
-3. **Open it** for the user (`open build/reports/spec-coverage/index.html` on macOS, `xdg-open` on Linux) and reply with the one-line totals the script prints, plus anything that needs action:
+2. **Open it** for the user (`open build/reports/spec-coverage/index.html` on macOS, `xdg-open` on Linux) and reply with the one-line totals the script prints, plus anything that needs action:
    - failing scenarios (name them),
    - unmatched Cucumber scenarios (listed at the bottom of the report),
    - any warning the script printed (no results, stale results).

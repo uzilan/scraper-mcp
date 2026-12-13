@@ -14,6 +14,7 @@ Scraper MCP indexes documentation sites and local files into namespaced Lucene v
 ./gradlew run --args="tui --data-dir /tmp/scraper-dev"
 SCRAPER_IT=1 ./gradlew test --tests '*IT'              # opt-in: real ONNX model and real Chrome
 openspec validate --all --strict                       # check spec structure
+./gradlew specCoverage                                 # tests + build/reports/spec-coverage/index.html (needs python3, openspec)
 ```
 
 There is no separate linter; compiler warnings are the only static check.
@@ -43,11 +44,11 @@ User-facing strings live only in `scraper.core.Messages` and are shared by MCP, 
 - TUI tests drive the real GUI on a Lanterna virtual terminal (`tui/TuiHarness.kt`).
 - Cucumber: one `src/test/resources/features/<spec-id>.feature` per spec, step definitions in `scraper.steps`, run by the `CucumberTest` JUnit suite, which also writes `build/reports/cucumber/` (HTML + `messages.ndjson`). A feature's `Feature:` name is the spec id and its scenario names match the spec's scenario names, so the `spec-coverage` skill can map them. Step classes share per-scenario state through `World` (injected by cucumber-picocontainer); shared phrases live in `CommonSteps`. Cucumber matches step text regardless of Given/When/Then, so the same phrase can't be defined twice, not even with two annotations on one method.
 - A scenario tagged `@drift` documents a known mismatch between spec and code that awaits the developer's decision; a comment above it says what differs. `CucumberTest` skips `@drift`, so the build stays green and the coverage report shows the scenario as "not run". Remove the tag once the spec or the code is fixed.
-- Spec coverage report: `python3 .claude/skills/spec-coverage/scripts/spec_coverage.py` → `build/reports/spec-coverage/index.html`.
+- Spec coverage report: `./gradlew specCoverage` → `build/reports/spec-coverage/index.html`; CI publishes it to https://uzilan.github.io/scraper-mcp/ on pushes to `main`.
 
 ## Spec and test drift
 
-Specs, Cucumber features and code can drift apart without any test failing: a renamed spec scenario silently loses its Cucumber coverage, and a feature edited to match new code silently stops testing the spec. So whenever a task changes a spec (an OpenSpec change, archive or sync, or a direct edit) or changes behavior covered by a spec, run `./gradlew test --tests scraper.CucumberTest` and then the coverage script (`--json` gives totals), and tell the developer, in the final reply, about any of these that involve the specs or behavior you touched:
+Specs, Cucumber features and code can drift apart without any test failing: a renamed spec scenario silently loses its Cucumber coverage, and a feature edited to match new code silently stops testing the spec. So whenever a task changes a spec (an OpenSpec change, archive or sync, or a direct edit) or changes behavior covered by a spec, run `./gradlew specCoverage`, and tell the developer, in the final reply, about any of these that involve the specs or behavior you touched:
 
 - **Spec scenario added or renamed with no Cucumber scenario** ("not covered"). Name it and offer to write the feature scenario.
 - **Unmatched Cucumber scenario** (listed at the bottom of the report): usually a spec scenario was renamed or removed. Name both sides if the match is obvious.
