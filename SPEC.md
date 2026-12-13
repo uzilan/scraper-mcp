@@ -414,7 +414,7 @@ Documentation pages often embed an OpenAPI document in a code block (for example
 1. Scan the text for fenced code blocks (a line starting with three or more `` ` `` or `~`, closed by a line with the same character repeated at least as many times). The info string (language) is ignored, because converted HTML often carries meaningless class names there.
 2. A block is a spec if its content contains `openapi` or `swagger` and `paths`, parses as JSON or else as YAML (§4.6), and the result satisfies `isOpenapi` (object with `paths` and `openapi` or `swagger`).
 3. Each spec block yields operation records (§4.6.1) under the **source** URL, with IDs per §3.3.3. Operations from several blocks of one source are merged; on duplicate IDs the first wins.
-4. Spec blocks are removed from the text; the remainder is chunked as usual (§4.5) and stored under the same source URL, next to the operations. If the remainder is blank, only operations are stored.
+4. Spec blocks are removed from the text; the remainder is chunked as usual (§4.5) and stored under the same source URL, next to the operations. If the remainder is blank or consists only of Markdown headings (lines starting with `#`), only operations are stored: the heading already appears in each operation as its title fallback, and a heading-only chunk would outrank the operations in search.
 
 A source with both kinds of records counts as OpenAPI in `sources` (§3.3.7, `is_openapi = true`), and its link extraction and crawling are unchanged (only responses that *are* specs stop link following, §4.8).
 
@@ -597,6 +597,19 @@ Tools that embed (`index_page`, `index_tree`, `upload_document`, `reindex_docume
 - `Search model is still loading. Try again in a moment.` (load phase)
 
 For `upload_document`, the file is not stored in that case. If the warm-up failed, the tool returns `Failed to download embedding model: {reason}`, and the next embedding tool call retries.
+
+### 6.0 Progress notifications
+
+When a `tools/call` request carries `_meta.progressToken`, the server sends `notifications/progress` with that token while the tool runs (in addition to any logging notifications). `progress` increases with every notification.
+
+| Tool | When | `progress` / `total` | `message` |
+|---|---|---|---|
+| `index_tree` | each progress line (§4.8) | lines so far / — | `{n} · {line}` (e.g. `12 · [indexed] https://…`) |
+| `discover_links` | each URL found | URLs so far / — | the URL |
+| `reindex_documents` | each file | files done / files total | the file's result line |
+| embedding tools (`index_page`, `index_tree`, `upload_document`, `reindex_documents`, `search_docs`) | every second while waiting for the model warm-up | bytes / total bytes while downloading | `Downloading search model… {percent}%` or `Loading search model…` |
+
+Without a progress token nothing is sent. Notifications are best-effort: a failure to send one never fails the tool.
 
 ### 6.1 Result encoding
 
@@ -1014,7 +1027,7 @@ The project includes a `README.md` covering prerequisites (JDK 25), build, TUI u
 
 ### 11.3 MCP
 
-`McpServerTest` connects a client to the server over an in-memory/piped transport and calls all 15 tools, asserting input schemas (including the `render` enum), exact strings, JSON shapes, empty-list behavior with no namespace, and that `index_tree` emits one logging notification per progress line. Warm-up (with a fake embedder whose warm-up can be held open): `initialize` and `list_namespaces` respond while warm-up runs; `search_docs` waits and succeeds once warm-up finishes within 20 s; returns the still-downloading message after 20 s (virtual time); a failed warm-up returns the download error and the next call retries; `upload_document` stores nothing when the model isn't ready.
+`McpServerTest` connects a client to the server over an in-memory/piped transport and calls all 15 tools, asserting input schemas (including the `render` enum), exact strings, JSON shapes, empty-list behavior with no namespace, and that `index_tree` emits one logging notification per progress line. Progress (§6.0): with a progress token, `index_tree`, `discover_links` and `reindex_documents` emit increasing progress notifications with the documented messages, and a held warm-up emits waiting progress; without a token none are sent. Warm-up (with a fake embedder whose warm-up can be held open): `initialize` and `list_namespaces` respond while warm-up runs; `search_docs` waits and succeeds once warm-up finishes within 20 s; returns the still-downloading message after 20 s (virtual time); a failed warm-up returns the download error and the next call retries; `upload_document` stores nothing when the model isn't ready.
 
 ### 11.4 TUI
 
