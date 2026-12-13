@@ -11,6 +11,8 @@ object HtmlToMarkdown {
         MutableDataSet().apply {
             set(FlexmarkHtmlConverter.SETEXT_HEADINGS, false)
             set(FlexmarkHtmlConverter.OUTPUT_UNKNOWN_TAGS, false)
+            // Fenced code: indented code blocks would lose their indentation when the chunker trims paragraphs.
+            set(FlexmarkHtmlConverter.SKIP_FENCED_CODE, false)
             set(FlexmarkHtmlConverter.EXTRACT_AUTO_LINKS, true)
             // Element ids would otherwise be appended to headings as `{#id}`.
             set(FlexmarkHtmlConverter.OUTPUT_ATTRIBUTES_ID, false)
@@ -57,6 +59,9 @@ object HtmlToMarkdown {
         val doc = clean(html, baseUrl)
         // Make links absolute so the Markdown keeps usable URLs.
         doc.select("a[href]").forEach { it.attr("href", it.absUrl("href").ifEmpty { it.attr("href") }) }
+        // flexmark fences <pre> and <pre><code class="language-x">, but indents a plain <pre><code>.
+        doc.select("pre > code").filter { c -> c.classNames().none { it.startsWith("language-") || it.startsWith("lang-") } }
+            .forEach { it.unwrap() }
         return converter.convert(doc.body().outerHtml()).trim()
     }
 }

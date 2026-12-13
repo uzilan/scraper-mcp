@@ -68,7 +68,8 @@ class LuceneVectorStore(
 
     private val handles = ConcurrentHashMap<String, Handle>()
     override var busyListener: ((ns: String, busy: Boolean) -> Unit)? = null
-    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+    // encodeDefaults: model, dimensions and schema version are defaults but must be on disk for the compatibility check.
+    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
 
     private fun nsDir(ns: String): Path = root.resolve(ns)
     private fun metaFile(ns: String): Path = nsDir(ns).resolve("namespace.json")

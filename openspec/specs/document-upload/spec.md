@@ -9,8 +9,8 @@ Lets users add local files (PDF, DOCX, XLSX, JSON/YAML, TXT, MD) to a namespace,
 Uploaded files SHALL be stored at `data/uploads/<ns>/<filename>`. Filenames SHALL be reduced to their last path component; empty names, `.`, `..` and paths that resolve outside the namespace folder SHALL be rejected with `Invalid filename '{name}'`. Re-uploading the same name SHALL overwrite and re-index. If indexing a new upload fails or extracts no content, the stored file SHALL be deleted.
 
 #### Scenario: Path traversal
-- **WHEN** a file named `../../etc/passwd` is uploaded
-- **THEN** it is stored as `data/uploads/<ns>/passwd`, never outside the namespace folder
+- **WHEN** a file named `../../etc/passwd.txt` is uploaded
+- **THEN** it is stored as `data/uploads/<ns>/passwd.txt`, never outside the namespace folder
 
 #### Scenario: Dot name
 - **WHEN** a file named `..` is uploaded
