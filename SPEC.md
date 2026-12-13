@@ -342,7 +342,7 @@ Tests assert structure (headings, links, code blocks preserved; removed elements
 
 ### 4.4 Plain text / Markdown responses
 
-Chunk the raw body directly.
+Extract embedded specs (§4.6.4), then chunk the rest of the body.
 
 ### 4.5 Chunking
 
@@ -377,7 +377,7 @@ For each `path` × `method` in `paths` where method ∈ {get, post, put, patch, 
 {schema text}
 ```
 
-Lines joined with `\n`, absent sections omitted. Record: `chunkIndex = -1`, `isOpenapi = true`, `apiPath`, `apiMethod`.
+Lines joined with `\n`, absent sections omitted. Record: `chunkIndex = -1`, `isOpenapi = true`, `apiPath`, `apiMethod`. When `info.title` is missing or blank, `{info.title}` is the source's first Markdown `# ` heading (if any).
 
 #### 4.6.2 Schema → text
 
@@ -406,6 +406,17 @@ Swagger UI:
    - Fetch `{base}/swagger-initializer.js`; regex `url:\s*["']([^"']+)["']`; if matched and not containing `petstore` → `[resolve(apiBase, match)]`.
    - Else fetch `{base}/index.js`; regex `JSON\.parse\('(.+?)'\)`; parse JSON; every `urls[].url` resolved against `apiBase`.
 3. Fetch each spec; if `isOpenapi`, index under the spec URL. (Applies to all viewers above.)
+
+#### 4.6.4 Embedded specs
+
+Documentation pages often embed an OpenAPI document in a code block (for example Apidog's per-endpoint Markdown pages). This is always detected, for every text that is chunked: plain-text and Markdown responses (§4.4), Markdown alternates (§4.13), Markdown converted from HTML (§4.3, static or rendered) and text extracted from uploaded files (§4.11).
+
+1. Scan the text for fenced code blocks (a line starting with three or more `` ` `` or `~`, closed by a line with the same character repeated at least as many times). The info string (language) is ignored, because converted HTML often carries meaningless class names there.
+2. A block is a spec if its content contains `openapi` or `swagger` and `paths`, parses as JSON or else as YAML (§4.6), and the result satisfies `isOpenapi` (object with `paths` and `openapi` or `swagger`).
+3. Each spec block yields operation records (§4.6.1) under the **source** URL, with IDs per §3.3.3. Operations from several blocks of one source are merged; on duplicate IDs the first wins.
+4. Spec blocks are removed from the text; the remainder is chunked as usual (§4.5) and stored under the same source URL, next to the operations. If the remainder is blank, only operations are stored.
+
+A source with both kinds of records counts as OpenAPI in `sources` (§3.3.7, `is_openapi = true`), and its link extraction and crawling are unchanged (only responses that *are* specs stop link following, §4.8).
 
 ### 4.7 Link extraction
 
@@ -458,7 +469,7 @@ Same BFS and link rules, writes nothing, requires no namespace. Takes `render` (
 
 Fetch, `indexResponse`, then build the result:
 
-- `Indexed {n} chunks from {url}` or `Indexed {n} operations from {url}` (n = records stored for `url`),
+- `Indexed {n} chunks from {url}`, `Indexed {n} operations from {url}`, or `Indexed {n} operations and {m} chunks from {url}` when a page has embedded specs (§4.6.4) and other text,
 - followed by ` (Markdown version: {altUrl})` when the Markdown alternate was used (§4.13), or ` (rendered)` when the page was rendered (§4.15),
 - plus `\n  + {n} operations from {specUrl}` per Swagger spec indexed,
 - plus `\n  (JavaScript rendering unavailable: {reason})` when rendering was requested but no browser could be started (the static HTML was indexed instead),
@@ -478,7 +489,7 @@ Fetch, `indexResponse`, then build the result:
 | `.doc` | Reject: `.doc is not supported — convert to .docx first.` |
 | other | Reject: `Unsupported file type: {suffix}` |
 
-Result strings: `Indexed {n} chunks from {name}` / `Indexed {n} operations from {name}` / `No content extracted from {name}`. Parse exceptions (corrupt PDF, invalid YAML) → `Failed to read {name}: {message}` and the file is removed.
+Result strings: `Indexed {n} chunks from {name}` / `Indexed {n} operations from {name}` / `Indexed {n} operations and {m} chunks from {name}` (embedded specs, §4.6.4) / `No content extracted from {name}`. Parse exceptions (corrupt PDF, invalid YAML) → `Failed to read {name}: {message}` and the file is removed.
 
 ### 4.12 Re-indexing uploaded documents (`reindexDocuments(filename?)`)
 
@@ -844,7 +855,7 @@ Progress callbacks from core append to an in-memory entry model; the GUI is upda
 Full-screen modal window for reading stored content without leaving the terminal.
 
 - **Web page / text upload:** `store.recordsFor(ns, url)` ordered by `chunk_index`, concatenated with blank lines, shown in `MarkdownView`. Header shows URL, chunk count, `indexed_at`.
-- **OpenAPI source:** left `ActionListBox` of `METHOD path` (method colored), sorted by path then method; right `MarkdownView` of the selected operation. `/` filters the list.
+- **OpenAPI source:** left `ActionListBox` of `METHOD path` (method colored), sorted by path then method; right `MarkdownView` of the selected operation. `/` filters the list. If the source also has text chunks (§4.6.4), the list starts with a `Page text` entry showing them.
 - **Binary upload (PDF/DOCX/XLSX):** extracted chunks as above, hint `o open original`.
 - Keys: `escape` close, `o` open original externally, `y` copy URL, `/` find with `n`/`N` next/previous, `PgUp`/`PgDn`/`g`/`G` scroll.
 
@@ -998,6 +1009,7 @@ The project includes a `README.md` covering prerequisites (JDK 25), build, TUI u
 | Alternates | `link rel=alternate` used and stored under the page URL; `llms.txt` match (trailing `.md`, trailing `/`); `llms.txt` fetched once per origin; 404 / error → HTML path; blank or non-text alternate → HTML path; crawl links still from HTML; result suffix. |
 | Well-known specs | each probe path; YAML spec over HTTP; missing paths silent; skip/force; counts in summary. |
 | API viewers | Redoc tag and `Redoc.init`, RapiDoc, Scalar, Stoplight Elements spec URLs resolved and indexed. |
+| Embedded specs | YAML and JSON blocks, info string ignored, non-spec code blocks kept as text, remainder chunked, blank remainder, several blocks merged with duplicate IDs dropped, title fallback from `# ` heading; applied to text responses, alternates, converted HTML and uploads; mixed result strings; sources marked OpenAPI; crawl still follows links. |
 | Rendering | with a fake `Renderer`: `never` / `auto` (thin vs. non-thin) / `always`; alternate wins over rendering; rendered links followed; render failure falls back; unavailable renderer → note in result and one `[failed]` line; invalid mode message. Request-interception rules as a pure function (type × origin × robots). Browser locator order (flag, env, installed, download), checksum check and extraction with fakes. Opt-in (`SCRAPER_IT=1`): real Chrome renders a local JS-only page (served from a test-only in-process server), XHR data loads, stylesheets and images are blocked; with `SCRAPER_IT_DOWNLOAD=1` also downloads and runs `chrome-headless-shell`. |
 
 ### 11.3 MCP
