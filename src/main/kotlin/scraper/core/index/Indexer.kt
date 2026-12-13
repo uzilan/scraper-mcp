@@ -64,7 +64,9 @@ class Indexer(private val session: Session) {
         if (embedded.specs.isEmpty()) return textRecords(sourceUrl, text).let { Content(it, 0, it.size) }
         val title = text.lineSequence().firstOrNull { it.startsWith("# ") }?.removePrefix("# ")?.trim()
         val ops = embedded.specs.flatMap { OpenApi.operations(it, sourceUrl, title) }.distinctBy { it.id }
-        val chunks = Chunker.chunk(embedded.remainder)
+        // A remainder of headings only (e.g. "# Delete Race / ## OpenAPI Specification") would outrank the operations.
+        val substantive = embedded.remainder.lines().any { it.isNotBlank() && !it.trimStart().startsWith("#") }
+        val chunks = if (substantive) Chunker.chunk(embedded.remainder) else emptyList()
         val texts = ops.map { it.text } + chunks
         if (texts.isEmpty()) return Content(emptyList(), 0, 0)
         val vectors = session.embedder.embed(texts)

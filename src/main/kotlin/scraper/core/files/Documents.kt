@@ -126,12 +126,17 @@ class Documents(private val session: Session) {
         Messages.deletedFile(target.name)
     }
 
-    suspend fun reindex(filename: String? = null, onLine: suspend (Result<String>) -> Unit = {}): Result<ReindexReport> =
+    suspend fun reindex(
+        filename: String? = null,
+        onStart: suspend (total: Int) -> Unit = {},
+        onLine: suspend (Result<String>) -> Unit = {},
+    ): Result<ReindexReport> =
         catching {
             val ns = session.requireNamespace()
             if (filename != null) {
                 val target = Uploads.resolve(dir(ns), filename)?.takeIf { it.isRegularFile() }
                     ?: throw UserError(Messages.fileNotFound(filename))
+                onStart(1)
                 val r = indexFile(ns, target)
                 onLine(r)
                 val text = when (r) { is Result.Ok -> r.value; is Result.Err -> r.message }
@@ -142,6 +147,7 @@ class Documents(private val session: Session) {
                 d.listDirectoryEntries().filter { it.isRegularFile() && !it.name.startsWith(".") }.sortedBy { it.name }
             } else emptyList()
             if (files.isEmpty()) return@catching ReindexReport(emptyList(), 0, 0, Messages.NO_DOCUMENTS_TO_REINDEX)
+            onStart(files.size)
             val lines = mutableListOf<Result<String>>()
             for (f in files) {
                 currentCoroutineContext().ensureActive()

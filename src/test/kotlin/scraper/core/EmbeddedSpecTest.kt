@@ -48,11 +48,11 @@ class EmbeddedSpecTest {
         assertEquals(OpenApi.Embedded(emptyList(), t), OpenApi.extractEmbedded(t))
     }
 
-    @Test fun `markdown response becomes operations plus text, title from heading, sources marked api`() = runTest {
+    @Test fun `markdown response becomes operations, title from heading, sources marked api`() = runTest {
         val t = TestSession(dir).withNamespace()
         t.routes.text("https://d.com/delete-race.md", apidogPage, "text/markdown")
         assertEquals(
-            Result.Ok("Indexed 1 operations and 1 chunks from https://d.com/delete-race.md"),
+            Result.Ok("Indexed 1 operations from https://d.com/delete-race.md"),
             t.session.indexer.indexPage("https://d.com/delete-race.md"),
         )
         val recs = t.session.indexer.recordsFor("https://d.com/delete-race.md")
@@ -62,7 +62,7 @@ class EmbeddedSpecTest {
         assertEquals("delete", op.apiMethod)
         assertTrue(op.text.startsWith("# DELETE /races/{race_id}.json\n**API:** Delete Race"), op.text)
         assertTrue(op.text.contains("- race_id (path): ID of the Race"))
-        assertTrue(recs.single { !it.isOpenapi }.text.contains("# Delete Race"))
+        assertTrue(recs.all { it.isOpenapi }) // heading-only remainder dropped
         assertEquals(true, t.session.indexer.listIndexedPages().single().isOpenapi)
     }
 
@@ -79,7 +79,7 @@ class EmbeddedSpecTest {
         t.routes.text("https://d.com/delete-race.md", apidogPage, "text/markdown")
         t.routes.html("https://d.com/next", html("<p>next</p>"))
         assertEquals(
-            Result.Ok("Indexed 1 operations and 1 chunks from https://d.com/delete-race (Markdown version: https://d.com/delete-race.md)"),
+            Result.Ok("Indexed 1 operations from https://d.com/delete-race (Markdown version: https://d.com/delete-race.md)"),
             t.session.indexer.indexPage("https://d.com/delete-race"),
         )
         // the crawl still follows links of a page that has embedded specs
@@ -96,6 +96,8 @@ class EmbeddedSpecTest {
 
     @Test fun `uploaded markdown with embedded spec`() = runTest {
         val t = TestSession(dir).withNamespace()
-        assertEquals(Result.Ok("Indexed 1 operations and 1 chunks from race.md"), t.session.documents.upload("race.md", apidogPage.toByteArray()))
+        assertEquals(Result.Ok("Indexed 1 operations from race.md"), t.session.documents.upload("race.md", apidogPage.toByteArray()))
+        val withText = "# Races\n\nHow races work.\n\n" + apidogPage
+        assertEquals(Result.Ok("Indexed 1 operations and 1 chunks from races.md"), t.session.documents.upload("races.md", withText.toByteArray()))
     }
 }

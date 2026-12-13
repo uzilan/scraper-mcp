@@ -38,6 +38,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import io.modelcontextprotocol.kotlin.sdk.types.Progress as SdkProgress
 
 class McpServerTest {
     @TempDir lateinit var dir: Path
@@ -158,6 +159,60 @@ class McpServerTest {
         t.renderer.pages = mapOf("https://d.com/app" to "<html><body><h1>Rendered app</h1><p>" + "text ".repeat(60) + "</p></body></html>")
         assertEquals("No content extracted from https://d.com/app", call("index_page", mapOf("url" to "https://d.com/app")).text())
         assertEquals("Indexed 1 chunks from https://d.com/app (rendered)", call("index_page", mapOf("url" to "https://d.com/app", "render" to "auto")).text())
+    }
+
+    private suspend fun callWithProgress(name: String, args: Map<String, Any?>): Pair<CallToolResult, List<SdkProgress>> {
+        val seen = CopyOnWriteArrayList<SdkProgress>()
+        val req = io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest(
+            io.modelcontextprotocol.kotlin.sdk.types.CallToolRequestParams(name, kotlinx.serialization.json.JsonObject(args.mapValues { (_, v) ->
+                when (v) { is Number -> JsonPrimitive(v); is Boolean -> JsonPrimitive(v); else -> JsonPrimitive(v.toString()) }
+            })),
+        )
+        val r = client.callTool(req, io.modelcontextprotocol.kotlin.sdk.shared.RequestOptions(onProgress = { seen += it }))
+        delay(200)
+        return r to seen.toList()
+    }
+
+    @Test fun `progress notifications for index_tree, discover_links and reindex_documents`() = runBlocking {
+        connect()
+        t.routes.html("https://d.com/", "<p>home</p><a href='/a'>a</a><a href='/x'>x</a>")
+        t.routes.html("https://d.com/a", "<p>alpha</p>")
+        call("create_namespace", mapOf("name" to "docs"))
+
+        val (tree, tp) = callWithProgress("index_tree", mapOf("url" to "https://d.com/", "max_depth" to 1))
+        assertTrue(tree.text().startsWith("Indexed 2 pages"))
+        assertEquals(listOf("1 · [indexed] https://d.com/", "2 · [indexed] https://d.com/a", "3 · [failed] https://d.com/x"), tp.map { it.message })
+        assertEquals(listOf(1.0, 2.0, 3.0), tp.map { it.progress })
+        assertTrue(tp.all { it.total == null })
+
+        val (_, dp) = callWithProgress("discover_links", mapOf("url" to "https://d.com/", "max_depth" to 1))
+        assertEquals(listOf("https://d.com/", "https://d.com/a", "https://d.com/x"), dp.map { it.message })
+
+        val b64 = Base64.getEncoder().encodeToString("one".toByteArray())
+        call("upload_document", mapOf("filename" to "a.md", "content_b64" to b64))
+        call("upload_document", mapOf("filename" to "b.md", "content_b64" to b64))
+        val (_, rp) = callWithProgress("reindex_documents", emptyMap())
+        assertEquals(listOf("Indexed 1 chunks from a.md", "Indexed 1 chunks from b.md"), rp.map { it.message })
+        assertEquals(listOf(1.0 to 2.0, 2.0 to 2.0), rp.map { it.progress to it.total })
+
+        // without a progress token nothing is sent (the plain call helper sends none)
+        assertTrue(call("index_tree", mapOf("url" to "https://d.com/", "max_depth" to 0)).text().contains("pages"))
+    }
+
+    @Test fun `waiting for the model reports progress, then counts continue`() = runBlocking {
+        connect(timeout = 10.seconds)
+        call("create_namespace", mapOf("name" to "docs"))
+        t.routes.html("https://d.com/", "<p>home</p>")
+        val gate = t.embedder.hold(EmbedderStatus.Downloading(45_000_000, 90_000_000))
+        val job = async { callWithProgress("index_tree", mapOf("url" to "https://d.com/", "max_depth" to 0)) }
+        delay(2_600)
+        gate.complete(Unit)
+        val (r, p) = job.await()
+        assertTrue(r.text().startsWith("Indexed 1 pages"), r.text())
+        val waits = p.filter { it.message == "Downloading search model… 50%" }
+        assertTrue(waits.size >= 2, p.map { it.message }.toString())
+        assertEquals("1 · [indexed] https://d.com/", p.last().message)
+        assertTrue(p.zipWithNext().all { (x, y) -> y.progress > x.progress }, p.map { it.progress }.toString())
     }
 
     @Test fun `missing argument is an error result`() = runBlocking {

@@ -607,9 +607,9 @@ When a `tools/call` request carries `_meta.progressToken`, the server sends `not
 | `index_tree` | each progress line (§4.8) | lines so far / — | `{n} · {line}` (e.g. `12 · [indexed] https://…`) |
 | `discover_links` | each URL found | URLs so far / — | the URL |
 | `reindex_documents` | each file | files done / files total | the file's result line |
-| embedding tools (`index_page`, `index_tree`, `upload_document`, `reindex_documents`, `search_docs`) | every second while waiting for the model warm-up | bytes / total bytes while downloading | `Downloading search model… {percent}%` or `Loading search model…` |
+| embedding tools (`index_page`, `index_tree`, `upload_document`, `reindex_documents`, `search_docs`) | every second while waiting for the model warm-up | seconds waited / — | `Downloading search model… {percent}%` or `Loading search model…` |
 
-Without a progress token nothing is sent. Notifications are best-effort: a failure to send one never fails the tool.
+Counts after a warm-up wait continue from the last value sent (and `total` is shifted by the same amount), so `progress` never decreases. Without a progress token nothing is sent. Notifications are best-effort: a failure to send one never fails the tool.
 
 ### 6.1 Result encoding
 

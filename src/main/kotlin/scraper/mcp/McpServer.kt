@@ -10,11 +10,14 @@ import io.modelcontextprotocol.kotlin.sdk.types.Implementation
 import io.modelcontextprotocol.kotlin.sdk.types.LoggingLevel
 import io.modelcontextprotocol.kotlin.sdk.types.LoggingMessageNotification
 import io.modelcontextprotocol.kotlin.sdk.types.LoggingMessageNotificationParams
+import io.modelcontextprotocol.kotlin.sdk.types.ProgressNotification
+import io.modelcontextprotocol.kotlin.sdk.types.ProgressNotificationParams
+import io.modelcontextprotocol.kotlin.sdk.types.ProgressToken
 import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -77,7 +80,32 @@ class McpServer(
         required = params.filter { it is Param.Str && it.required }.map { it.name },
     )
 
-    private class Args(private val obj: JsonObject?) {
+    /** Sends notifications/progress for one call if the client asked for them (§6.0). Best-effort. */
+    class Progress(private val conn: ClientConnection, private val token: ProgressToken?) {
+        private var last = 0.0
+        /** Value of the last notification; later counts are offset by it so progress never decreases. */
+        private var base = 0.0
+
+        suspend fun send(progress: Double, total: Double?, message: String) {
+            val t = token ?: return
+            last = maxOf(progress, last)
+            try {
+                conn.notification(ProgressNotification(ProgressNotificationParams(t, last, total, message)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.debug { "progress notification failed: ${e.message}" }
+            }
+        }
+
+        /** A waiting tick (seconds waited); later [step]s continue after it. */
+        suspend fun tick(message: String) { send(last + 1, null, message); base = last }
+
+        /** Step [n] of the tool's own work (1-based), optionally of [total]. */
+        suspend fun step(n: Int, message: String, total: Int? = null) = send(base + n, total?.let { base + it }, message)
+    }
+
+    private class Args(private val obj: JsonObject?, val progress: Progress) {
         fun str(name: String): String = opt(name) ?: throw BadArgument("Missing required argument: $name")
         fun opt(name: String): String? = (obj?.get(name) as? JsonPrimitive)?.contentOrNull
         fun int(name: String, default: Int): Int = (obj?.get(name) as? JsonPrimitive)?.let {
@@ -109,12 +137,16 @@ class McpServer(
     )
 
     /** Waits for the model warm-up (§6). Returns a message if the tool must return without doing work. */
-    private suspend fun modelNotReady(): String? {
+    private suspend fun modelNotReady(progress: Progress): String? {
         val d = session.embedder.warmUp()
+        val deadline = System.nanoTime() + warmUpTimeout.inWholeNanoseconds
         return try {
-            withTimeout(warmUpTimeout) { d.await() }
-            null
-        } catch (e: TimeoutCancellationException) {
+            while (true) {
+                val remaining = (deadline - System.nanoTime()) / 1_000_000
+                if (remaining <= 0) break
+                if (withTimeoutOrNull(minOf(1_000L, remaining)) { d.await() } != null) return null
+                if (System.nanoTime() < deadline) progress.tick(waitingMessage())
+            }
             when (val s = session.embedder.status.value) {
                 is EmbedderStatus.Downloading -> {
                     val pct = if (s.total > 0) (s.bytes * 100 / s.total).toInt() else 0
@@ -130,6 +162,12 @@ class McpServer(
         }
     }
 
+    private fun waitingMessage(): String = when (val s = session.embedder.status.value) {
+        is EmbedderStatus.Downloading ->
+            "Downloading search model… ${if (s.total > 0) s.bytes * 100 / s.total else 0}%"
+        else -> "Loading search model…"
+    }
+
     private fun Server.tool(
         name: String,
         vararg params: Param,
@@ -138,8 +176,9 @@ class McpServer(
     ) {
         addTool(name = name, description = DESCRIPTIONS.getValue(name), inputSchema = schema(*params)) { req: CallToolRequest ->
             try {
-                if (embeds) modelNotReady()?.let { return@addTool text(it) }
-                handler(Args(req.arguments))
+                val progress = Progress(this, req.meta?.progressToken)
+                if (embeds) modelNotReady(progress)?.let { return@addTool text(it) }
+                handler(Args(req.arguments, progress))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ModelUnavailableException) {
@@ -180,16 +219,21 @@ class McpServer(
             }
             tool("index_tree", Param.Str("url"), Param.IntP("max_depth", 2), Param.Bool("force", false), RENDER, embeds = true) { a ->
                 val mode = a.render() ?: session.defaultRender
+                var n = 0
                 val r = idx.indexTree(a.str("url"), a.int("max_depth", 2), a.bool("force", false), mode) { line ->
                     sendLoggingMessage(
                         LoggingMessageNotification(LoggingMessageNotificationParams(LoggingLevel.Info, JsonPrimitive(line), "index_tree")),
                     )
+                    n++
+                    a.progress.step(n, "$n · $line")
                 }
                 stringResult(r)
             }
             tool("discover_links", Param.Str("url"), Param.IntP("max_depth", 2), RENDER) { a ->
                 val mode = a.render() ?: session.defaultRender
-                jsonResult(ListSerializer(String.serializer()), idx.discoverLinks(a.str("url"), a.int("max_depth", 2), mode))
+                var n = 0
+                val links = idx.discoverLinks(a.str("url"), a.int("max_depth", 2), mode) { url -> n++; a.progress.step(n, url) }
+                jsonResult(ListSerializer(String.serializer()), links)
             }
             tool("list_indexed_pages") { jsonResult(ListSerializer(IndexedPage.serializer()), idx.listIndexedPages()) }
             tool("clear_index") { stringResult(idx.clearIndex()) }
@@ -205,7 +249,13 @@ class McpServer(
                 }
             }
             tool("reindex_documents", Param.Str("filename", required = false), embeds = true) { a ->
-                when (val r = docs.reindex(a.opt("filename"))) {
+                var total = 0
+                var n = 0
+                val result = docs.reindex(a.opt("filename"), onStart = { total = it }) { line ->
+                    n++
+                    a.progress.step(n, when (line) { is Result.Ok -> line.value; is Result.Err -> line.message }, total)
+                }
+                when (val r = result) {
                     is Result.Ok -> text(r.value.text)
                     is Result.Err -> text(r.message)
                 }
