@@ -46,7 +46,8 @@ class TuiHarness(dir: Path, cols: Int = 120, rows: Int = 40, val t: TestSession 
     /** Lets the GUI thread drain input and repaint. */
     fun idle(ms: Long = 120) = Thread.sleep(ms)
 
-    fun waitFor(timeoutMs: Long = 5000, cond: (String) -> Boolean): String {
+    /** Generous default: the first TUI start in a fresh JVM can take several seconds on a slow CI runner. */
+    fun waitFor(timeoutMs: Long = 15_000, cond: (String) -> Boolean): String {
         val end = System.currentTimeMillis() + timeoutMs
         var last = ""
         while (System.currentTimeMillis() < end) {
@@ -57,7 +58,7 @@ class TuiHarness(dir: Path, cols: Int = 120, rows: Int = 40, val t: TestSession 
         fail("condition not met; screen:\n$last")
     }
 
-    fun waitForText(s: String, timeoutMs: Long = 5000) = waitFor(timeoutMs) { it.contains(s) }
+    fun waitForText(s: String, timeoutMs: Long = 15_000) = waitFor(timeoutMs) { it.contains(s) }
 
     fun <T> gui(block: MainScreen.() -> T): T = app.onGui { screen.block() }
 

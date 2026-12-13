@@ -95,7 +95,10 @@ val specCoverage by tasks.registering(Exec::class) {
     doLast {
         val failed = results.get().asFileTree.matching { include("*.xml") }.files
             .filter { Regex("<(failure|error)[ >]").containsMatchIn(it.readText()) }
-        if (failed.isNotEmpty()) throw GradleException("Tests failed in ${failed.size} result file(s); the report shows which.")
+        if (failed.isNotEmpty()) throw GradleException(
+            "Tests failed in ${failed.size} result file(s): " + failed.joinToString { it.name.removePrefix("TEST-").removeSuffix(".xml") } +
+                ". See build/reports/tests/test/index.html (JUnit) and the spec coverage report (Cucumber).",
+        )
     }
 }
 

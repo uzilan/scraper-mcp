@@ -41,9 +41,20 @@ jobs:
         env:
           SPEC_COVERAGE_URL: https://uzilan.github.io/scraper-mcp/
 
+      # On failure, keep the JUnit reports (they include the TUI tests' screen dumps).
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-reports-${{ github.run_attempt }}
+          path: |
+            build/reports/tests/test
+            build/test-results/test
+
+      # One artifact name per attempt: deploy-pages refuses a run with two artifacts of the same name (re-runs).
       - uses: actions/upload-pages-artifact@v5
         if: ${{ !cancelled() && hashFiles('build/reports/spec-coverage/index.html') != '' }}
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: build/reports/spec-coverage
 
   deploy:
@@ -60,3 +71,5 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
