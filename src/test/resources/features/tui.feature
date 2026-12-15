@@ -1,5 +1,6 @@
 # Mirrors openspec/specs/tui/spec.md. Scenario names match the spec's scenario names.
 # Drives the real TUI on a Lanterna virtual terminal.
+@spec-tui
 Feature: tui
 
   Rule: Capability parity

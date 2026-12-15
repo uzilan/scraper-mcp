@@ -1,4 +1,5 @@
 # Mirrors openspec/specs/fetching/spec.md. Scenario names match the spec's scenario names.
+@spec-fetching
 Feature: fetching
 
   Rule: HTTP fetch

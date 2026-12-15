@@ -1,4 +1,5 @@
 # Mirrors openspec/specs/page-indexing/spec.md. Scenario names match the spec's scenario names.
+@spec-page-indexing
 Feature: page-indexing
 
   Background:

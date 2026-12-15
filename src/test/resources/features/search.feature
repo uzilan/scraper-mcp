@@ -1,4 +1,5 @@
 # Mirrors openspec/specs/search/spec.md. Scenario names match the spec's scenario names.
+@spec-search
 Feature: search
 
   Rule: Semantic search

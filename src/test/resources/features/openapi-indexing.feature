@@ -1,4 +1,5 @@
 # Mirrors openspec/specs/openapi-indexing/spec.md. Scenario names match the spec's scenario names.
+@spec-openapi-indexing
 Feature: openapi-indexing
 
   Background:

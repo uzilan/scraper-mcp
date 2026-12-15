@@ -1,4 +1,5 @@
 # Mirrors openspec/specs/cli/spec.md. Scenario names match the spec's scenario names.
+@spec-cli
 Feature: cli
 
   Rule: Subcommands

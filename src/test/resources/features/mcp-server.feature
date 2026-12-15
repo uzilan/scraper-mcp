@@ -1,5 +1,6 @@
 # Mirrors openspec/specs/mcp-server/spec.md. Scenario names match the spec's scenario names.
 # Model-wait scenarios use a 3 s wait instead of the server's 20 s, so the suite stays fast.
+@spec-mcp-server
 Feature: mcp-server
 
   Rule: Server identity and transport

@@ -1,4 +1,5 @@
 # Mirrors openspec/specs/vector-store/spec.md. Scenario names match the spec's scenario names.
+@spec-vector-store
 Feature: vector-store
 
   Rule: Index per namespace

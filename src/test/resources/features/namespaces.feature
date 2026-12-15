@@ -1,4 +1,5 @@
 # Mirrors openspec/specs/namespaces/spec.md. Scenario names match the spec's scenario names.
+@spec-namespaces
 Feature: namespaces
 
   Rule: Namespace naming

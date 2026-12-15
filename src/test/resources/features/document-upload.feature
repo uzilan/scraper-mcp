@@ -1,4 +1,5 @@
 # Mirrors openspec/specs/document-upload/spec.md. Scenario names match the spec's scenario names.
+@spec-document-upload
 Feature: document-upload
 
   Background:

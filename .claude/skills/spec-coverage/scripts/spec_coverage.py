@@ -24,6 +24,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 FEATURE_RE = re.compile(r"^\s*Feature:\s*(.+?)\s*$")
 SCENARIO_RE = re.compile(r"^\s*(?:Scenario Outline|Scenario Template|Scenario|Example):\s*(.+?)\s*$")
@@ -105,11 +106,12 @@ def rel(path: Path, root: Path) -> str:
 
 # ---------- results ----------
 
-def load_results(results: Path) -> tuple[dict, str | None]:
-    """(feature key, scenario key) -> list of statuses (one per executed example), and run time."""
+def load_results(results: Path) -> tuple[dict, str | None, set[str]]:
+    """Scenario statuses, run time, and spec tags present in the run."""
     if not results.is_file():
-        return {}, None
+        return {}, None, set()
     docs, pickles, cases, started, steps, finished_attempts = {}, {}, {}, {}, {}, set()
+    spec_tags = set()
     run_time = None
     for line in results.read_text(encoding="utf-8").splitlines():
         if not line.strip():
@@ -118,7 +120,11 @@ def load_results(results: Path) -> tuple[dict, str | None]:
         if "gherkinDocument" in msg:
             d = msg["gherkinDocument"]
             if d.get("feature"):
-                docs[d["uri"]] = d["feature"]["name"]
+                feature = d["feature"]
+                docs[d["uri"]] = feature["name"]
+                spec_tag = f"@spec-{key(feature['name'])}"
+                if any(tag["name"] == spec_tag for tag in feature.get("tags", [])):
+                    spec_tags.add(spec_tag)
         elif "pickle" in msg:
             p = msg["pickle"]
             pickles[p["id"]] = (p["uri"], p["name"])
@@ -146,7 +152,7 @@ def load_results(results: Path) -> tuple[dict, str | None]:
         if feature is None:
             continue
         out.setdefault((key(feature), key(name)), []).append(worst(steps.get(started_id, [])))
-    return out, run_time
+    return out, run_time, spec_tags
 
 
 # ---------- join ----------
@@ -274,12 +280,17 @@ def render(data: dict, meta: dict) -> str:
     parts.append("</div>")
 
     parts.append('<table><thead><tr><th>Spec</th><th class="n">Scenarios</th><th class="n">Covered</th>'
-                 '<th class="n">Passing</th><th>Status</th></tr></thead><tbody>')
+                 '<th class="n">Passing</th><th>Status</th><th>Tests</th></tr></thead><tbody>')
     for s in data["specs"]:
         st = s["stats"]
+        spec_tag = f"@spec-{key(s['id'])}"
+        cucumber_link = ""
+        if spec_tag in meta["cucumber_spec_tags"]:
+            query = urlencode({"query": spec_tag})
+            cucumber_link = f'<a href="cucumber.html?{esc(query)}">Cucumber results</a>'
         parts.append(f'<tr><td><a href="#{esc(s["id"])}">{esc(s["id"])}</a></td><td class="n">{st["scenarios"]}</td>'
                      f'<td class="n">{st["covered"]} ({pct(st["covered"], st["scenarios"])})</td>'
-                     f'<td class="n">{st["pass"]}</td><td>{bar(st)}</td></tr>')
+                     f'<td class="n">{st["pass"]}</td><td>{bar(st)}</td><td>{cucumber_link}</td></tr>')
     parts.append("</tbody></table>")
 
     parts.append('<div class="toolbar"><h2 class="grow" style="flex:1">Specs</h2>'
@@ -365,7 +376,7 @@ def main() -> None:
 
     specs = load_specs(root)
     features = load_features(features_dir, root)
-    results, run = load_results(results_file)
+    results, run, cucumber_spec_tags = load_results(results_file)
     data = build(specs, features, results)
 
     warnings = []
@@ -379,9 +390,16 @@ def main() -> None:
             warnings.append("Some .feature files changed after the last Cucumber run, so results may be stale. Re-run the tests.")
 
     out.parent.mkdir(parents=True, exist_ok=True)
+    cucumber_report = results_file.with_name("index.html")
+    bundled_report = out.with_name("cucumber.html")
+    if cucumber_report.is_file() and cucumber_report.resolve() != out.resolve() and bundled_report != out:
+        shutil.copyfile(cucumber_report, bundled_report)
+    else:
+        cucumber_spec_tags = set()
     out.write_text(render(data, {
         "generated": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"),
         "run": run, "warnings": warnings,
+        "cucumber_spec_tags": cucumber_spec_tags,
     }), encoding="utf-8")
 
     if a.summary:

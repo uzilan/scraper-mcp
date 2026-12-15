@@ -84,7 +84,7 @@ tasks.test {
     doFirst { environment("SCRAPER_IT", it.get()) }
 }
 
-val specCoverage by tasks.registering(Exec::class) {
+tasks.register<Exec>("specCoverage") {
     group = "verification"
     description = "Runs the tests, then writes the spec coverage report to build/reports/spec-coverage/index.html " +
         "(needs python3 and the openspec CLI)."
@@ -102,7 +102,7 @@ val specCoverage by tasks.registering(Exec::class) {
     }
 }
 
-val generateVersion by tasks.registering {
+val generateVersion = tasks.register("generateVersion") {
     val out = layout.buildDirectory.dir("generated/version")
     val v = project.version.toString()
     inputs.property("version", v)

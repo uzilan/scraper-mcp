@@ -41,6 +41,7 @@ Tell the user this when they ask why something shows as not covered, or when wri
 
 - A spec scenario is covered when a `.feature` file has `Feature: <spec id>` (e.g. `Feature: namespaces`) and a `Scenario:` or `Scenario Outline:` with the **same name** as the spec's `#### Scenario:` heading.
 - Names are compared case-insensitively, with runs of whitespace collapsed. Nothing fuzzier: a renamed scenario on either side becomes "not covered" plus an unmatched Cucumber scenario, which is the point of the report.
+- Add the feature-level tag `@spec-<spec-id>` to link the area to its exact Cucumber results. The generator bundles Cucumber's `index.html` (beside the NDJSON results) as `cucumber.html` next to the coverage report, and only links tags present in the run.
 - A Scenario Outline counts as one scenario. It passes only if every example passed.
 - With retries, only the final attempt counts.
 - Statuses: **passed**; **failed** (Cucumber FAILED, AMBIGUOUS, UNDEFINED or PENDING); **skipped**; **not run** (a matching scenario exists but the results file has no result for it); **not covered** (no matching scenario).
