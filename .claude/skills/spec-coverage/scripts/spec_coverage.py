@@ -287,7 +287,7 @@ def render(data: dict, meta: dict) -> str:
         cucumber_link = ""
         if spec_tag in meta["cucumber_spec_tags"]:
             query = urlencode({"query": spec_tag})
-            cucumber_link = f'<a href="cucumber.html?{esc(query)}">Cucumber results</a>'
+            cucumber_link = f'<a href="cucumber.html?{esc(query)}" aria-label="Cucumber results">🥒</a>'
         parts.append(f'<tr><td><a href="#{esc(s["id"])}">{esc(s["id"])}</a></td><td class="n">{st["scenarios"]}</td>'
                      f'<td class="n">{st["covered"]} ({pct(st["covered"], st["scenarios"])})</td>'
                      f'<td class="n">{st["pass"]}</td><td>{bar(st)}</td><td>{cucumber_link}</td></tr>')

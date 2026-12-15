@@ -38,7 +38,7 @@ class SpecCoverageTest(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()):
                 script["main"]()
                 html = output.read_text()
-                self.assertIn('href="cucumber.html?query=%40spec-example"', html)
+                self.assertIn('href="cucumber.html?query=%40spec-example" aria-label="Cucumber results">🥒</a>', html)
                 self.assertNotIn("%40spec-untested", html)
                 self.assertIn("1 (100%)", html)
                 self.assertEqual((output.parent / "cucumber.html").read_bytes(), cucumber_report.read_bytes())
