@@ -66,12 +66,14 @@ Feature: namespaces
       When I delete namespace "x-docs"
       Then the result is "Namespace 'x-docs' does not exist."
 
-  Rule: List and current namespace
+  Rule: List namespaces
 
     Scenario: Stray directory ignored
       Given namespace "docs" exists
       And the index directory has a folder "tmp" without namespace.json
       Then the namespaces are "docs"
+
+  Rule: Current namespace
 
     Scenario: No current namespace
       Then the current namespace is "No namespace selected."

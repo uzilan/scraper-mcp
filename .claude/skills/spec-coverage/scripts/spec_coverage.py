@@ -65,6 +65,8 @@ def load_specs(root: Path) -> list[dict]:
     specs = []
     for entry in listing.get("specs", []):
         spec = openspec_json(root, "show", entry["id"], "--type", "spec", "--no-interactive")
+        spec_path = root / "openspec" / "specs" / spec["id"] / "spec.md"
+        diagrams = load_requirement_diagrams(spec_path)
         specs.append({
             "id": spec["id"],
             "overview": spec.get("overview", ""),
@@ -72,12 +74,33 @@ def load_specs(root: Path) -> list[dict]:
                 {
                     "name": r["name"],
                     "text": r.get("text", ""),
+                    "diagrams": diagrams.get(r["name"], []),
                     "scenarios": [{"name": s["name"], "text": s.get("rawText", "")} for s in r.get("scenarios", [])],
                 }
                 for r in spec.get("requirements", [])
             ],
         })
     return specs
+
+
+def load_requirement_diagrams(path: Path) -> dict[str, list[str]]:
+    if not path.is_file():
+        return {}
+    diagrams = {}
+    requirement = None
+    sections = re.compile(
+        r"^### Requirement:[ \t]*(?P<name>[^\n]+)|^##[ \t]+[^\n]+|"
+        r"^```(?P<language>[^\n]*)\n(?P<source>.*?)^```[ \t]*$",
+        re.MULTILINE | re.DOTALL,
+    )
+    for match in sections.finditer(path.read_text(encoding="utf-8")):
+        language = match["language"]
+        if language is None:
+            name = match["name"]
+            requirement = name.strip() if name else None
+        elif requirement is not None and language.strip() == "mermaid":
+            diagrams.setdefault(requirement, []).append(match["source"].strip())
+    return diagrams
 
 
 # ---------- features ----------
@@ -198,6 +221,41 @@ def build(specs, features, results) -> dict:
 # ---------- html ----------
 
 LABEL = {"pass": "passed", "fail": "failed", "skip": "skipped", "notrun": "not run", "missing": "not covered"}
+MERMAID_FENCE = re.compile(r"^```mermaid[ \t]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
+
+MERMAID_SCRIPT = """<script type="module">
+const diagrams = document.querySelectorAll("pre.mermaid");
+const renderer = import("https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs")
+    .then(({default: mermaid}) => {
+        const darkMode = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: "strict",
+            theme: darkMode ? "dark" : "default",
+        });
+        return mermaid;
+    }).catch(() => null);
+diagrams.forEach((diagram, index) => {
+    const spec = diagram.closest("details.spec");
+    const renderDiagram = async () => {
+        if (!spec.open) return;
+        spec.removeEventListener("toggle", renderDiagram);
+        const mermaid = await renderer;
+        if (!mermaid) return;
+        try {
+            const {svg} = await mermaid.render(`spec-diagram-${index}`, diagram.textContent);
+            const rendered = document.createElement("div");
+            rendered.className = "spec-diagram";
+            rendered.innerHTML = svg;
+            diagram.replaceWith(rendered);
+        } catch (error) {
+            console.warn("Could not render spec diagram", error);
+        }
+    };
+    spec.addEventListener("toggle", renderDiagram);
+    renderDiagram();
+});
+</script>"""
 
 CSS = """
 :root{--bg:#fbfbfa;--fg:#1d1d1f;--muted:#6b6b70;--line:#e4e4e2;--card:#fff;
@@ -226,6 +284,7 @@ details.spec{background:var(--card);border:1px solid var(--line);border-radius:1
 details.spec>summary{cursor:pointer;padding:14px 16px;display:flex;gap:16px;align-items:center;list-style:none}
 details.spec>summary::-webkit-details-marker{display:none}
 details.spec>summary .grow{flex:1}.body{padding:0 16px 12px}
+pre.mermaid,.spec-diagram{overflow-x:auto;margin:12px 0}
 .req{border-top:1px solid var(--line);padding:12px 0}.req p{margin:4px 0 8px;color:var(--muted);font-size:14px}
 .sc{display:grid;grid-template-columns:110px 1fr;gap:10px;padding:5px 0;align-items:start}
 .sc .where{font-size:12px;color:var(--muted)}
@@ -244,6 +303,16 @@ def esc(s) -> str:
 def prose(s) -> str:
     """Escaped text with Markdown `code` spans rendered as <code>."""
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", esc(s))
+
+
+def render_overview(overview: str) -> str:
+    parts = []
+    for index, block in enumerate(MERMAID_FENCE.split(overview)):
+        if index % 2:
+            parts.append(f'<pre class="mermaid">{esc(block.strip())}</pre>')
+        elif block.strip():
+            parts.append(f'<p class="muted">{prose(block.strip())}</p>')
+    return "\n".join(parts)
 
 
 def bar(st: dict) -> str:
@@ -295,17 +364,23 @@ def render(data: dict, meta: dict) -> str:
 
     parts.append('<div class="toolbar"><h2 class="grow" style="flex:1">Specs</h2>'
                  '<label><input type="checkbox" id="gaps"> Show only gaps</label></div>')
+    has_diagrams = False
     for s in data["specs"]:
         st = s["stats"]
         complete = " complete" if st["pass"] == st["scenarios"] else ""
+        overview = render_overview(s["overview"])
+        has_diagrams = has_diagrams or '<pre class="mermaid">' in overview
         parts.append(f'<details class="spec{complete}" id="{esc(s["id"])}"><summary><h2 class="grow">{esc(s["id"])}</h2>'
                      f'<span class="muted">{st["covered"]}/{st["scenarios"]} covered</span>{bar(st)}</summary>'
-                     f'<div class="body"><p class="muted">{prose(s["overview"])}</p>')
+                     f'<div class="body">{overview}')
         for r in s["requirements"]:
             ok = all(sc["status"] == "pass" for sc in r["scenarios"])
             parts.append(f'<div class="req{" complete" if ok else ""}"><h3>{esc(r["name"])} '
                          f'<span class="muted" style="font-weight:400">· {r["covered"]}/{len(r["scenarios"])}</span></h3>'
                          f'<p>{prose(r["text"])}</p>')
+            for diagram in r.get("diagrams", []):
+                parts.append(f'<pre class="mermaid">{esc(diagram)}</pre>')
+                has_diagrams = True
             for sc in r["scenarios"]:
                 where = ""
                 if f := sc.get("feature"):
@@ -328,7 +403,10 @@ def render(data: dict, meta: dict) -> str:
 const g=document.getElementById('gaps');
 g.addEventListener('change',()=>{document.body.classList.toggle('gaps',g.checked);
 if(g.checked)document.querySelectorAll('details.spec:not(.complete)').forEach(d=>d.open=true)});
-</script></body></html>""")
+</script>""")
+    if has_diagrams:
+        parts.append(MERMAID_SCRIPT)
+    parts.append("</body></html>")
     return "\n".join(parts)
 
 

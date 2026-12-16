@@ -49,5 +49,6 @@ Tell the user this when they ask why something shows as not covered, or when wri
 ## Requirements
 
 - The `openspec` CLI on `PATH`.
+- Mermaid blocks in a spec's `Purpose` or under a requirement render when that spec is opened in the HTML report. Requirement diagrams are read from Markdown because OpenSpec's JSON omits them. The browser loads Mermaid from jsDelivr; if unavailable, the diagram source remains readable. Report generation itself does not download Mermaid.
 - For pass/fail status, the Cucumber runner must write the `message` plugin output. In this repo `src/test/kotlin/scraper/CucumberTest.kt` sets `message:build/reports/cucumber/messages.ndjson`. Without it, the report still shows which scenarios exist, all as "not run".
 - Feature files in English Gherkin (`Feature:`, `Scenario:`, `Scenario Outline:`, `Example:`).

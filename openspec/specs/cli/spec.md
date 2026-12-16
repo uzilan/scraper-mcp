@@ -8,6 +8,14 @@ The `scraper` command-line entry point: chooses between the TUI and the MCP serv
 ### Requirement: Subcommands
 `scraper` and `scraper tui` SHALL start the TUI only; `scraper mcp` SHALL start the MCP stdio server only; `scraper --version` SHALL print the version. The TUI and MCP server SHALL run as separate processes and MAY share one data directory at the same time.
 
+```mermaid
+flowchart LR
+    Operator(["Operator"]) --> Command{"Run scraper with which command?"}
+    Command -->|"Default or tui"| TUI["Start the TUI only"]
+    Command -->|mcp| MCP["Start the MCP stdio server only"]
+    Command -->|"--version"| Version["Print version"]
+```
+
 #### Scenario: Default
 - **WHEN** `scraper` is run with no arguments in a terminal
 - **THEN** the TUI starts
@@ -17,6 +25,14 @@ The CLI SHALL accept:
 - `tui`: `--namespace NAME`, `--data-dir PATH`, `--request-interval-ms N`, `--render MODE`, `--chrome PATH`, `--emoji`, `--no-state`.
 - `mcp`: `--data-dir PATH`, `--request-interval-ms N`, `--render MODE`, `--chrome PATH`.
 `--namespace` with an unknown name SHALL exit with code 2 and the core error message. Env vars `SCRAPER_DATA_DIR`, `SCRAPER_REQUEST_INTERVAL_MS`, `SCRAPER_RENDER`, `SCRAPER_CHROME` SHALL provide defaults for the matching options.
+
+```mermaid
+flowchart LR
+    Operator(["Operator"]) --> Config["Pass CLI options or use environment defaults"]
+    Config --> Validate["Check startup namespace and apply interval floor"]
+    Validate -->|Unknown namespace| Error["Print guidance; exit 2"]
+    Validate -->|Valid options| Start["Start the selected mode"]
+```
 
 #### Scenario: Unknown namespace
 - **WHEN** `scraper tui --namespace nope` is run and `nope` does not exist
@@ -28,6 +44,13 @@ The CLI SHALL accept:
 
 ### Requirement: Java check in launcher
 The launcher script SHALL check for Java 25+ before starting the JVM and, on failure, print one message to stderr (never stdout) and exit with code 1. It SHALL NOT try to locate or install Java.
+
+```mermaid
+flowchart LR
+    Operator(["Operator"]) --> Check{"Launcher can use Java 25 or newer?"}
+    Check -->|Yes| Start["Start JVM"]
+    Check -->|No| Exit["Print one stderr message; exit 1"]
+```
 
 #### Scenario: No Java
 - **WHEN** `JAVA_HOME` is unset and no `java` is on `PATH`
@@ -47,6 +70,12 @@ The launcher script SHALL check for Java 25+ before starting the JVM and, on fai
 
 ### Requirement: JVM defaults
 The launcher SHALL run the JVM with `-Xmx1g`, `--add-modules jdk.incubator.vector` and `--enable-native-access=ALL-UNNAMED`.
+
+```mermaid
+flowchart LR
+    Operator(["Operator"]) --> Launcher["Run scraper launcher"]
+    Launcher --> JVM["Start JVM with 1 GiB heap, incubator vector module, and native access"]
+```
 
 #### Scenario: No native-access warnings
 - **WHEN** the application loads ONNX Runtime and Lucene
